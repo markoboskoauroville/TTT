@@ -225,10 +225,10 @@ object DictateController {
      * Offered, never applied by itself: the earlier rule that no engine takes over unasked still holds.
      */
     enum class Recovery(val label: String) {
-        /** The same audio, the same engine, sent straight out: any proxy setting is skipped for this send. */
+        /** The same audio, the same engine, with Frankfurt (and any proxy) off for this one send: straight from the phone. */
         DIRECT("DIRECT"),
-        /** The same audio, the ordinary (slower) AssemblyAI path instead of the fast Sync/Dictation endpoint. */
-        OTHER_PATH("OTHER PATH"),
+        /** The same audio, the next engine in his own order for this language (the one chosen is skipped for this send only). */
+        OTHER_MODEL("OTHER MODEL"),
         /** The same audio, on the phone: the downloaded on-device model, no network at all. */
         ON_DEVICE("ON-DEVICE"),
     }
@@ -1026,8 +1026,10 @@ object DictateController {
 
     /** The alternatives worth offering: on-device only when a model is installed. */
     private fun recoveriesFor(context: Context): List<Recovery> {
-        val list = mutableListOf(Recovery.DIRECT, Recovery.OTHER_PATH)
+        val list = mutableListOf<Recovery>()
         val app = context.applicationContext
+        if (dev.patrickgold.florisboard.dictate.engines.FrankfurtRelay.on(app) || prefs.dictate.proxyEnabled.get()) list += Recovery.DIRECT
+        if (otherEngine(app) != null) list += Recovery.OTHER_MODEL
         val local = runCatching {
             val acc = MaProviders.localTranscriptionAccount()
             val preset = MaProviders.presetFor(acc)
@@ -1038,15 +1040,25 @@ object DictateController {
     }
 
     private var directOnce = false
-    private var slowOnce = false
+    private var engineOnce: String? = null
     private var localOnce = false
+
+    /** The next engine in his order for the active language, other than the chosen one: one Frankfurt runs, or one usable here. */
+    private fun otherEngine(app: Context): String? = runCatching {
+        val lang = MaLanguage.active()
+        val chosen = dev.patrickgold.florisboard.dictate.engines.EngineStore.selected(app, lang)
+        val usable = dev.patrickgold.florisboard.dictate.engines.EngineChain.usableIds(app, lang)
+        val fra = dev.patrickgold.florisboard.dictate.engines.FrankfurtRelay
+        dev.patrickgold.florisboard.dictate.engines.EngineStore.order(app, lang)
+            .firstOrNull { it != chosen && it != "android" && ((fra.on(app) && fra.handles(it)) || it in usable) }
+    }.getOrNull()
 
     /** One send of the kept audio by a different way, chosen by the user from the error chip. */
     fun sendRetainedAudioVia(context: Context, how: Recovery) {
-        MaLog.add("stt", "recovery chosen: ${how.name}")
+        MaLog.add("stt", "recovery chosen: ${how.name}${if (how == Recovery.OTHER_MODEL) " (${otherEngine(context.applicationContext)})" else ""}")
         when (how) {
             Recovery.DIRECT -> directOnce = true
-            Recovery.OTHER_PATH -> slowOnce = true
+            Recovery.OTHER_MODEL -> engineOnce = otherEngine(context.applicationContext)
             Recovery.ON_DEVICE -> localOnce = true
         }
         sendRetainedAudio(context)
@@ -1717,7 +1729,7 @@ object DictateController {
         logLatency(latencyTrace, "transcribeEntered")
         // A recovery chosen on the error chip applies to this one send only.
         val sendDirect = directOnce; directOnce = false
-        val sendSlow = slowOnce; slowOnce = false
+        val sendEngine = engineOnce; engineOnce = null
         val sendLocal = localOnce || forceLocal; localOnce = false
         // Everything needed to send this exact audio again, kept for as long as it is in flight.
         //
@@ -1816,6 +1828,7 @@ object DictateController {
             var uploadFile = audioFile
             try {
                 logLatency(latencyTrace, "coroutineStarted", coroutineScheduledNanos)
+                dev.patrickgold.florisboard.dictate.engines.FrankfurtRelay.directOnce = sendDirect
                 reconcileActiveLanguage() // correct a stale active language before it's read for the request
                 // Local Silero VAD pass before spending an upload. Two purposes, both skipped for picked
                 // files / resends (gate=false) and while long-form dictation runs its own segment-cutting:
@@ -1924,7 +1937,7 @@ object DictateController {
                 // The Talk-to keys and RE force one engine: no chain at all.
                 val engLang = MaLanguage.active()
                 val engLetter = if (engLang == MaLanguage.EN) "E" else "H"
-                val engSelected = dev.patrickgold.florisboard.dictate.engines.EngineStore.selected(appContext, engLang)
+                val engSelected = sendEngine ?: dev.patrickgold.florisboard.dictate.engines.EngineStore.selected(appContext, engLang)
                 val engForced = MaProviders.engineOverride != null
                 val engChainOn = dev.patrickgold.florisboard.dictate.engines.EngineStore.chainOn(appContext)
                 val engChain = !chatAudio && !engForced && engChainOn
@@ -1963,7 +1976,7 @@ object DictateController {
                         if (uploadFile !== audioFile) runCatching { uploadFile.delete() }
                         uploadFile = resampled
                     }
-                    maFast = !sendSlow && MaProviders.maUseSyncPath(preset, chatAudio, uploadFile)
+                    maFast = MaProviders.maUseSyncPath(preset, chatAudio, uploadFile)
                     // The AAC encode is for the async path only: Sync accepts WAV and PCM and nothing
                     // else, so encoding first would guarantee a rejection.
                     if (!maFast) {
@@ -2217,7 +2230,7 @@ object DictateController {
             } catch (e: DictateApiException) {
                 outcome = "apiError"
                 debugTake?.error = "DictateApiException ${e.kind}: ${e.message.orEmpty().take(160)}"
-                MaLog.add("stt", "FAILED ${e.kind} via $historyProviderName/$model${if (sendDirect) " direct" else ""}${if (sendSlow) " other-path" else ""}${if (sendLocal) " on-device" else ""}: ${e.message?.take(160) ?: "no detail"}")
+                MaLog.add("stt", "FAILED ${e.kind} via $historyProviderName/$model${if (sendDirect) " direct" else ""}${if (sendEngine != null) " engine=$sendEngine" else ""}${if (sendLocal) " on-device" else ""}: ${e.message?.take(160) ?: "no detail"}")
                 _pendingPrompts.value = emptyList()
                 // Exportable failures (too large / bad format) keep the audio regardless of the resend
                 // pref, so it can be saved instead of lost (issue #144).
@@ -2245,6 +2258,7 @@ object DictateController {
                     recoveries = if (keepAudio) recoveriesFor(appContext) else emptyList(),
                 )
             } finally {
+                dev.patrickgold.florisboard.dictate.engines.FrankfurtRelay.directOnce = false
                 if (!keepAudio) audioFile.delete()
                 // Drop the trimmed upload copy (#232); the original audioFile is the one history keeps.
                 if (uploadFile !== audioFile) runCatching { uploadFile.delete() }

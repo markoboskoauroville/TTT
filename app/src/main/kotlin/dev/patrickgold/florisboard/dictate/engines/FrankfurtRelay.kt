@@ -63,7 +63,14 @@ object FrankfurtRelay {
     private fun p(c: Context) = c.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     /** ON by default (Marko: "this is by default selected"). */
-    fun on(c: Context) = p(c).getBoolean("on", true)
+    /**
+     * One send made direct from the error chip's DIRECT button (Marko, 3.12.2026): while it is set, [on] answers false
+     * for every caller (EngineChain, the controller), so this take goes straight from the phone. The setting itself is
+     * untouched; the controller clears the flag when the take ends.
+     */
+    @Volatile var directOnce = false
+
+    fun on(c: Context) = !directOnce && p(c).getBoolean("on", true)
     fun setOn(c: Context, v: Boolean) {
         p(c).edit().putBoolean("on", v).apply()
         _onState.value = v
