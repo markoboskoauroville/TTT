@@ -703,7 +703,7 @@ private fun RowScope.ErrorContent(state: DictateController.UiState.Error) {
     val context = LocalContext.current
     var detailOpen by remember(state) { mutableStateOf(false) }
     val hasDetail = !state.detail.isNullOrBlank()
-    val hasAction = state.action != DictateController.ErrorAction.NONE
+    val hasAction = state.action != DictateController.ErrorAction.NONE || state.recoveries.isNotEmpty()
     // Real errors are tinted a distinct red so they stand out; informational notices (e.g. "no speech
     // detected", issue #93) use the normal themed Smartbar foreground so they don't look like a failure.
     val rowStyle = rememberSnyggThemeQuery(FlorisImeUi.SmartbarSharedActionsRow.elementName)
@@ -754,6 +754,21 @@ private fun RowScope.ErrorContent(state: DictateController.UiState.Error) {
         if (detailOpen && hasDetail) {
             ErrorDetailPopup(detail = state.detail.orEmpty(), onDismiss = { detailOpen = false })
         }
+    }
+
+    // Offered ways to get the same kept audio transcribed after a failure: DIRECT, OTHER PATH, ON-DEVICE.
+    state.recoveries.forEach { how ->
+        Text(
+            text = how.label,
+            color = errorColor,
+            fontWeight = FontWeight.Bold,
+            fontSize = 11.sp,
+            maxLines = 1,
+            modifier = Modifier
+                .clip(RoundedCornerShape(8.dp))
+                .clickable { DictateController.sendRetainedAudioVia(context, how) }
+                .padding(horizontal = 6.dp, vertical = 6.dp),
+        )
     }
 
     when (state.action) {

@@ -193,6 +193,8 @@ object DictateController {
             val detail: String? = null,
             /** Informational (not a failure), e.g. "no speech detected" — rendered neutral, not red. */
             val neutral: Boolean = false,
+            /** One-tap ways to get this same kept audio transcribed after a failure (Marko, 3.12.2026). */
+            val recoveries: List<Recovery> = emptyList(),
         ) : UiState
         /**
          * Offer to send a recording that was interrupted because the keyboard closed mid-recording: the
@@ -217,6 +219,20 @@ object DictateController {
     }
 
     /** The contextual action a [UiState.Error] offers (see roadmap 1.12 keyboard design). */
+    /**
+     * What a failed transcription offers instead of just failing (Marko, 3.12.2026: "if error is detected,
+     * you should offer solution. Maybe switch to different model or from Frankfurt to Direct").
+     * Offered, never applied by itself: the earlier rule that no engine takes over unasked still holds.
+     */
+    enum class Recovery(val label: String) {
+        /** The same audio, the same engine, sent straight out: any proxy setting is skipped for this send. */
+        DIRECT("DIRECT"),
+        /** The same audio, the ordinary (slower) AssemblyAI path instead of the fast Sync/Dictation endpoint. */
+        OTHER_PATH("OTHER PATH"),
+        /** The same audio, on the phone: the downloaded on-device model, no network at all. */
+        ON_DEVICE("ON-DEVICE"),
+    }
+
     enum class ErrorAction {
         /** No action; the chip auto-clears after a moment. */
         NONE,
@@ -1004,7 +1020,36 @@ object DictateController {
             kind = e.kind,
             action = action,
             detail = e.message?.takeIf { it.isNotBlank() },
+            recoveries = if (canResend) recoveriesFor(context) else emptyList(),
         )
+    }
+
+    /** The alternatives worth offering: on-device only when a model is installed. */
+    private fun recoveriesFor(context: Context): List<Recovery> {
+        val list = mutableListOf(Recovery.DIRECT, Recovery.OTHER_PATH)
+        val app = context.applicationContext
+        val local = runCatching {
+            val acc = MaProviders.localTranscriptionAccount()
+            val preset = MaProviders.presetFor(acc)
+            LocalModelManager.isInstalled(app, MaProviders.transcriptionModelFor(app, acc, preset, "gpt-4o-mini-transcribe"))
+        }.getOrDefault(false)
+        if (local) list += Recovery.ON_DEVICE
+        return list
+    }
+
+    private var directOnce = false
+    private var slowOnce = false
+    private var localOnce = false
+
+    /** One send of the kept audio by a different way, chosen by the user from the error chip. */
+    fun sendRetainedAudioVia(context: Context, how: Recovery) {
+        MaLog.add("stt", "recovery chosen: ${how.name}")
+        when (how) {
+            Recovery.DIRECT -> directOnce = true
+            Recovery.OTHER_PATH -> slowOnce = true
+            Recovery.ON_DEVICE -> localOnce = true
+        }
+        sendRetainedAudio(context)
     }
 
     /**
@@ -1670,6 +1715,10 @@ object DictateController {
         latencyTrace: BatchLatencyTrace = BatchLatencyTrace(),
     ) {
         logLatency(latencyTrace, "transcribeEntered")
+        // A recovery chosen on the error chip applies to this one send only.
+        val sendDirect = directOnce; directOnce = false
+        val sendSlow = slowOnce; slowOnce = false
+        val sendLocal = localOnce || forceLocal; localOnce = false
         // Everything needed to send this exact audio again, kept for as long as it is in flight.
         //
         // He can change the language badge while the spinner is running, and the only honest answer
@@ -1684,7 +1733,7 @@ object DictateController {
         // Written where the request BEGINS, so a language changed afterwards cannot relabel a send
         // already on the wire.
         inFlightLanguage = MaLanguage.active()
-        val account = if (forceLocal) MaProviders.localTranscriptionAccount() else MaProviders.transcriptionAccount()
+        val account = if (sendLocal) MaProviders.localTranscriptionAccount() else MaProviders.transcriptionAccount()
         val apiKey = account.apiKey
         val preset = MaProviders.presetFor(account)
         val appContext = context.applicationContext
@@ -1786,6 +1835,7 @@ object DictateController {
                         logLatency(latencyTrace, "speechGateCompleted", gateStartedNanos)
                         if (skipSilent && analysis != null && !analysis.hasSpeech) {
                             outcome = "noSpeech"
+                            MaLog.add("stt", "dropped, noSpeech: nothing was committed")
                             _state.value = UiState.Error(
                                 message = appContext.getString(R.string.dictate__no_speech_detected),
                                 action = ErrorAction.NONE,
@@ -1834,6 +1884,7 @@ object DictateController {
                         logLatency(latencyTrace, "speechGateCompleted", gateStartedNanos)
                         if (!hasSpeech) {
                             outcome = "noSpeech"
+                            MaLog.add("stt", "dropped, noSpeech: nothing was committed")
                             _state.value = UiState.Error(
                                 message = appContext.getString(R.string.dictate__no_speech_detected),
                                 action = ErrorAction.NONE,
@@ -1912,7 +1963,7 @@ object DictateController {
                         if (uploadFile !== audioFile) runCatching { uploadFile.delete() }
                         uploadFile = resampled
                     }
-                    maFast = MaProviders.maUseSyncPath(preset, chatAudio, uploadFile)
+                    maFast = !sendSlow && MaProviders.maUseSyncPath(preset, chatAudio, uploadFile)
                     // The AAC encode is for the async path only: Sync accepts WAV and PCM and nothing
                     // else, so encoding first would guarantee a rejection.
                     if (!maFast) {
@@ -2008,7 +2059,7 @@ object DictateController {
                                     // Sync has its own host and is never user-editable, so an override
                                     // belonging to the account would point it at the wrong one.
                                     baseUrlOverride = if (fast) null else MaProviders.baseUrlOverrideFor(account),
-                                    proxy = prefs.dictate.dictateProxyConfig(),
+                                    proxy = if (sendDirect) null else prefs.dictate.dictateProxyConfig(),
                                     // Single-call multimodal (issue #130): route audio through chat/completions.
                                     useChatAudio = chatAudio,
                                     trustUserCerts = prefs.dictate.trustUserCertificates.get(),
@@ -2122,6 +2173,7 @@ object DictateController {
                 // Skipped for the chat-audio path, whose prompt is an instruction, not a Whisper style hint.
                 if (!chatAudio && DictatePromptDefaults.looksLikeStylePromptEcho(result.text, transcriptionStyleBasePrompt())) {
                     outcome = "promptEcho"
+                    MaLog.add("stt", "dropped, promptEcho: nothing was committed")
                     _state.value = UiState.Error(
                         message = appContext.getString(R.string.dictate__no_speech_detected),
                         action = ErrorAction.NONE,
@@ -2165,6 +2217,7 @@ object DictateController {
             } catch (e: DictateApiException) {
                 outcome = "apiError"
                 debugTake?.error = "DictateApiException ${e.kind}: ${e.message.orEmpty().take(160)}"
+                MaLog.add("stt", "FAILED ${e.kind} via $historyProviderName/$model${if (sendDirect) " direct" else ""}${if (sendSlow) " other-path" else ""}${if (sendLocal) " on-device" else ""}: ${e.message?.take(160) ?: "no detail"}")
                 _pendingPrompts.value = emptyList()
                 // Exportable failures (too large / bad format) keep the audio regardless of the resend
                 // pref, so it can be saved instead of lost (issue #144).
@@ -2178,6 +2231,7 @@ object DictateController {
             } catch (t: Throwable) {
                 outcome = "unexpectedError"
                 debugTake?.error = "${t.javaClass.simpleName}: ${t.message.orEmpty().take(160)}"
+                MaLog.add("stt", "FAILED unexpected ${t.javaClass.simpleName} via $historyProviderName/$model: ${t.message?.take(160) ?: "no detail"}")
                 _pendingPrompts.value = emptyList()
                 keepAudio = retainFailedAudio(audioFile, live, recordedSeconds)
                 if (replayHistoryId == null) {
@@ -2188,6 +2242,7 @@ object DictateController {
                     kind = DictateApiException.Kind.UNKNOWN,
                     action = if (keepAudio) ErrorAction.RESEND else ErrorAction.NONE,
                     detail = t.message?.takeIf { it.isNotBlank() },
+                    recoveries = if (keepAudio) recoveriesFor(appContext) else emptyList(),
                 )
             } finally {
                 if (!keepAudio) audioFile.delete()
