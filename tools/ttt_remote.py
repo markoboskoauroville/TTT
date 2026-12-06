@@ -192,7 +192,7 @@ def main(argv):
         print(ve("/unlock", {}))
     elif cmd == "done":
         print(ve("/unlock", {}))
-        adb("shell", "monkey", "-p", "com.anthropic.claude", "-c", "android.intent.category.LAUNCHER", "1")
+        adb("shell", "am", "start", "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER", "-p", "com.anthropic.claude")   # never monkey: it switches auto-rotate on
     elif cmd == "shot":
         through(1500)
         png = adb("exec-out", "screencap", "-p", text=False)
