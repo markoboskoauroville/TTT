@@ -30,14 +30,21 @@ import java.net.URL
  *   dev.ttt.voice.CLEAR
  * and posts it on this app's own channel: normal importance (in the main part of the shade, expanded, on the lock
  * screen with its words) but WITHOUT sound or vibration. Termux:API cannot make such a channel (it rings once per reading,
- * or goes silent and folded at the bottom), that is why the card lives here. The result code tells voiced it was shown
- * (1) or that notifications are off for this app (2), so voiced falls back to its own Termux:API card.
+ * or goes silent and folded at the bottom), that is why the card lives here. It answers voiced with
+ * POST /cardack {"ok": true|false} (Termux's `am` never waits for a broadcast result); false = notifications are off for
+ * this app, and voiced falls back to its own Termux:API card.
  * The three buttons come back here and are passed to voiced: pause/play, stop, restart.
  */
 class VoiceCardReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
-            ACTION_CARD -> resultCode = show(context, intent)
+            ACTION_CARD -> {
+                val code = show(context, intent)
+                resultCode = code
+                // Termux's `am` does not wait for a broadcast result, so the answer goes back over HTTP (7.12.2026)
+                val pending = goAsync()
+                Thread { post("cardack", "{\"ok\":${code == 1}}"); pending.finish() }.start()
+            }
             ACTION_CLEAR -> {
                 context.getSystemService(NotificationManager::class.java)?.cancel(TAG, ID)
                 resultCode = 1
@@ -45,20 +52,22 @@ class VoiceCardReceiver : BroadcastReceiver() {
             ACTION_BUTTON -> {
                 val path = intent.getStringExtra("b")?.takeIf { it in BUTTONS } ?: return
                 val pending = goAsync()
-                Thread {
-                    runCatching {
-                        val c = URL("http://127.0.0.1:8840/$path").openConnection() as HttpURLConnection
-                        c.connectTimeout = 800
-                        c.readTimeout = 1500
-                        c.requestMethod = "POST"
-                        c.doOutput = true
-                        c.outputStream.use { it.write(ByteArray(0)) }
-                        c.responseCode
-                        c.disconnect()
-                    }
-                    pending.finish()
-                }.start()
+                Thread { post(path, ""); pending.finish() }.start()
             }
+        }
+    }
+
+    private fun post(path: String, body: String) {
+        runCatching {
+            val c = URL("http://127.0.0.1:8840/$path").openConnection() as HttpURLConnection
+            c.connectTimeout = 800
+            c.readTimeout = 1500
+            c.requestMethod = "POST"
+            c.doOutput = true
+            c.setRequestProperty("Content-Type", "application/json")
+            c.outputStream.use { it.write(body.toByteArray()) }
+            c.responseCode
+            c.disconnect()
         }
     }
 
