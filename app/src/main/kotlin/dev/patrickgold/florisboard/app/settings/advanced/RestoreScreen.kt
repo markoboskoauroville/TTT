@@ -159,7 +159,7 @@ fun RestoreScreen() = FlorisScreen {
                 .subFile("${FlorisPreferenceModel.NAME}.${AndroidAppDataStorage.JETPREF_FILE_EXT}")
             if (file.exists()) {
                 val fileBasedStorage = FileBasedStorage(file.path)
-                FlorisPreferenceStore.import(importStrategy, fileBasedStorage).getOrThrow()
+                dev.patrickgold.florisboard.dictate.MaPrefsGuard.whole { FlorisPreferenceStore.import(importStrategy, fileBasedStorage).getOrThrow() }
             }
         }
         if (restoreFilesSelector.dictatePrompts) {

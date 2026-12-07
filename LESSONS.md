@@ -53,3 +53,9 @@ It returned true while the take still went to the USB camera (another app alread
 - Two devices writing one key store with "replace" wipe each other; copy additively and resend when the store says it has nothing.
 - RE's Groq ring is preferred, but STYLE: GROQ falls back to TTT's own Groq keys (Marko asked for a simple switch that works; 13.11 rule "RE never uses TTT's Groq keys" relaxed for that case only).
 
+## 8.12.2026: a spinner that never ends, and nothing working behind it
+- Read the phone before the code: `dev.ttt.remote.STATUS` (state), `dev.ttt.remote.LOG` (the last line each take reached), `adb bugreport` (the thread stacks of a release build, no root needed), then one small probe over adb that does the suspected step alone. The probe (`RE_ENGINE`, one `prefs.set`) answered JobCancellationException in three seconds; reading 5000 lines of the controller had not.
+- `catch (c: CancellationException) { throw c }` is only right when the job itself was cancelled. A CancellationException thrown by something inside a live job (a cancelled channel, a dead worker, an escaped timeout) is a failure: check `coroutineContext[Job]?.isCancelled`, keep the audio, say it.
+- A status line that is not cleared at the start of a take shows the last take's "done" over a take that never got that far, and under one that died after it. Do not read it as proof of where this take is.
+- A library worker that answers through a channel the caller owns can be killed by the caller's cancellation. Wait for it in NonCancellable.
+

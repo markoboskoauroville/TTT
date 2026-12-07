@@ -210,7 +210,7 @@ object MaSettingsSync {
     /** This phone's settings that travel: sorted `type;key;value` lines without the private ones. */
     private suspend fun localLines(c: Context): String {
         val f = File(c.cacheDir, "settings_sync_out.jetpref")
-        FlorisPreferenceStore.export(FileBasedStorage(f.path)).getOrThrow()
+        dev.patrickgold.florisboard.dictate.MaPrefsGuard.whole { FlorisPreferenceStore.export(FileBasedStorage(f.path)).getOrThrow() }
         val text = f.readText()
         f.delete()
         return text.lines().filter { it.isNotBlank() && travels(it) }.sorted().joinToString("\n")
@@ -224,7 +224,7 @@ object MaSettingsSync {
     private suspend fun apply(c: Context, lines: String) {
         val f = File(c.cacheDir, "settings_sync_in.jetpref")
         f.writeText(lines.lines().filter { it.isNotBlank() && travels(it) }.joinToString("\n", postfix = "\n"))
-        FlorisPreferenceStore.import(ImportStrategy.Merge, FileBasedStorage(f.path)).getOrThrow()
+        dev.patrickgold.florisboard.dictate.MaPrefsGuard.whole { FlorisPreferenceStore.import(ImportStrategy.Merge, FileBasedStorage(f.path)).getOrThrow() }
         f.delete()
     }
 

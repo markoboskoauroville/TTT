@@ -189,7 +189,7 @@ fun BackupScreen() = FlorisScreen {
                 .subDir(AndroidAppDataStorage.JETPREF_DIR_NAME)
                 .subFile("${FlorisPreferenceModel.NAME}.${AndroidAppDataStorage.JETPREF_FILE_EXT}")
                 .let { FileBasedStorage(it.path) }
-            FlorisPreferenceStore.export(fileBasedStorage).getOrThrow()
+            dev.patrickgold.florisboard.dictate.MaPrefsGuard.whole { FlorisPreferenceStore.export(fileBasedStorage).getOrThrow() }
         }
         if (backupFilesSelector.dictatePrompts) {
             val prompts = PromptsDatabaseHelper.getInstance(context).getAll()

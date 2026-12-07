@@ -43,3 +43,9 @@
 
 # The model on the phone (§191): ma_llm.cpp finds these methods by their exact names.
 -keep class dev.patrickgold.florisboard.dictate.llm.MaLlmNative { *; }
+
+# MaPrefsGuard (8.12.2026): the guard reaches JetPref's private save handler by reflection, so the class, its two
+# fields and the handler interface keep their names and shapes. Without the guard a cancelled save kills the
+# settings store and every dictation after it ends without a word.
+-keep class dev.patrickgold.jetpref.datastore.model.PreferenceDataImpl { *; }
+-keep interface dev.patrickgold.jetpref.datastore.model.PreferenceData$ValuePersistHandler { *; }

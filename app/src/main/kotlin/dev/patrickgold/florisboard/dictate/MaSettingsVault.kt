@@ -85,9 +85,9 @@ object MaSettingsVault {
         if (clean.isEmpty()) return false
         val dir = MaVault.dir()
         if (!dir.exists() && !dir.mkdirs()) return false
-        FlorisPreferenceStore.export(
+        dev.patrickgold.florisboard.dictate.MaPrefsGuard.whole { FlorisPreferenceStore.export(
             FileBasedStorage(File(dir, "$PROFILE_PREFIX$clean$SUFFIX").path),
-        ).getOrThrow()
+        ).getOrThrow() }
         MaLog.add("settings", "saved profile '$clean'")
         true
     }.getOrElse {
@@ -97,10 +97,10 @@ object MaSettingsVault {
 
     /** Loads [profile] over the current settings. */
     suspend fun applyProfile(profile: Profile): Boolean = runCatching {
-        FlorisPreferenceStore.import(
+        dev.patrickgold.florisboard.dictate.MaPrefsGuard.whole { FlorisPreferenceStore.import(
             ImportStrategy.Merge,
             FileBasedStorage(profile.file.path),
-        ).getOrThrow()
+        ).getOrThrow() }
         MaLog.add("settings", "switched to profile '${profile.name}'")
         true
     }.getOrElse {
@@ -161,10 +161,10 @@ object MaSettingsVault {
 
     /** Restores one particular snapshot, chosen from the history. */
     suspend fun restore(snapshot: Snapshot): Boolean = runCatching {
-        FlorisPreferenceStore.import(
+        dev.patrickgold.florisboard.dictate.MaPrefsGuard.whole { FlorisPreferenceStore.import(
             ImportStrategy.Merge,
             FileBasedStorage(snapshot.file.path),
-        ).getOrThrow()
+        ).getOrThrow() }
         MaLog.add("settings", "restored ${snapshot.file.name}")
         true
     }.getOrElse {
@@ -175,7 +175,7 @@ object MaSettingsVault {
     suspend fun backup(): Boolean = runCatching {
         val dir = MaVault.dir()
         if (!dir.exists() && !dir.mkdirs()) return false
-        FlorisPreferenceStore.export(FileBasedStorage(MaVault.settingsFile().path)).getOrThrow()
+        dev.patrickgold.florisboard.dictate.MaPrefsGuard.whole { FlorisPreferenceStore.export(FileBasedStorage(MaVault.settingsFile().path)).getOrThrow() }
         // And a stamped copy, so a backup no longer destroys the one before it.
         //
         // The plain file stays exactly as it was, so the setup step and anything else looking for
@@ -203,10 +203,10 @@ object MaSettingsVault {
         if (!MaVault.settingsExist()) return false
         // Merge rather than Erase: a setting the backup predates keeps whatever this version
         // decided for it, instead of being blanked because an older file had never heard of it.
-        FlorisPreferenceStore.import(
+        dev.patrickgold.florisboard.dictate.MaPrefsGuard.whole { FlorisPreferenceStore.import(
             ImportStrategy.Merge,
             FileBasedStorage(MaVault.settingsFile().path),
-        ).getOrThrow()
+        ).getOrThrow() }
         MaLog.add("settings", "restored from ${MaVault.SETTINGS_DISPLAY_PATH}")
         true
     }.getOrElse {

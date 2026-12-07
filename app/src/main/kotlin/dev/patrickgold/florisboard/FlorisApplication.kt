@@ -151,6 +151,8 @@ class FlorisApplication : Application() {
                 datastoreName = FlorisPreferenceModel.NAME,
             )
             Log.i("PREFS", result.toString())
+            // A cancelled save must not kill the settings store (MaPrefsGuard, 8.12.2026).
+            dev.patrickgold.florisboard.dictate.MaPrefsGuard.install()
             DictateLegacyMigrator.migrateIfNeeded(this@FlorisApplication)
             DictateLegacyMigrator.seedDeviceLanguageIfNeeded()
             DictateLegacyMigrator.migrateProviderKeyringIfNeeded()

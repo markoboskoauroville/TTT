@@ -160,12 +160,49 @@ class EngineDebugReceiver : BroadcastReceiver() {
                             // The switches that decide the dictation path (28.11.2026), so adb sees why a take went where it went.
                             .put("fraOn", FrankfurtRelay.on(app)).put("chainOn", EngineStore.chainOn(app)).put("clipsOn", EngineStore.clipsOn(app))
                             .put("fraLast", FrankfurtRelay.lastState(app) ?: "")
+                            .put("prefsGuard", "${dev.patrickgold.florisboard.dictate.MaPrefsGuard.guarded}/${dev.patrickgold.florisboard.dictate.MaPrefsGuard.total}")
                             .put("styleOn", dev.patrickgold.florisboard.dictate.MaStyleBox.on(app))
                             .put("legacyProvider", dev.patrickgold.florisboard.dictate.MaProviders.transcriptionAccount().providerId)
                             .put("legacyHasKey", dev.patrickgold.florisboard.dictate.MaProviders.transcriptionAccount().apiKey.isNotBlank())
                             .put("rewordProvider", dev.patrickgold.florisboard.dictate.MaProviders.rewordingAccount().providerId)
                             .put("rewordHasKey", dev.patrickgold.florisboard.dictate.MaProviders.rewordingAccount().apiKey.isNotBlank())
                             .put("aiCorrect", prefs.dictate.maAiCorrectDictation.get()))
+                    }
+                    "dev.ttt.remote.PREFS_TEST" -> {
+                        // The settings store under cancelled saves (MaPrefsGuard, 8.12.2026): n saves of one setting, its
+                        // own value, each cancelled at a different moment; then one plain save. alive=false means the
+                        // store's worker died and every save throws until the process restarts. raw=on takes the
+                        // guard off for the run, to show the test can fail (restart TTT afterwards: am force-stop).
+                        val prefs by dev.patrickgold.florisboard.app.FlorisPreferenceStore
+                        val guard = dev.patrickgold.florisboard.dictate.MaPrefsGuard
+                        val p = prefs.dictate.maLastSendMs
+                        val keep = p.get()
+                        val n = i.getIntExtra("n", 200)
+                        val raw = i.getStringExtra("raw") == "on"
+                        guard.ensure()
+                        var cancelled = 0
+                        guard.bypass = raw
+                        try {
+                            repeat(n) { k ->
+                                val j = launch { p.set(keep) }
+                                if (k % 3 != 0) kotlinx.coroutines.yield()
+                                if (k % 3 == 2) delay(1)
+                                j.cancel()
+                                j.join()
+                                if (j.isCancelled) cancelled++
+                            }
+                        } finally {
+                            guard.bypass = false
+                        }
+                        var error = ""
+                        val alive = try {
+                            kotlinx.coroutines.withTimeout(5000) { p.set(keep) }.isSuccess
+                        } catch (t: Throwable) {
+                            error = t.javaClass.simpleName
+                            false
+                        }
+                        remoteOut(app, i, JSONObject().put("alive", alive).put("raw", raw).put("saves", n).put("cancelled", cancelled)
+                            .put("guarded", guard.guarded).put("total", guard.total).put("error", error))
                     }
                     "dev.ttt.remote.LOG" -> {
                         // The app's own log (MaLog, 400 lines, lengths and states, never a key or his text) for adb (28.11.2026).

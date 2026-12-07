@@ -932,14 +932,14 @@ object DictateController {
         // recording. MaLanguage.active() reads it as Croatian either way; this makes the stored value
         // agree with what the app is actually doing, so the badge and the request cannot disagree.
         if (prefs.dictate.activeInputLanguage.get() == DictateLanguages.DETECT) {
-            prefs.dictate.activeInputLanguage.set(MaLanguage.HR)
+            prefs.dictate.activeInputLanguage.setQuietly(MaLanguage.HR)
         }
         val selection = DictateLanguages.parseSelection(prefs.dictate.inputLanguages.get())
             .filter { it.code != DictateLanguages.DETECT }
         if (selection.isEmpty()) return
         val current = prefs.dictate.activeInputLanguage.get()
         if (selection.none { it.code == current }) {
-            prefs.dictate.activeInputLanguage.set(selection.first().code)
+            prefs.dictate.activeInputLanguage.setQuietly(selection.first().code)
         }
     }
 
@@ -1828,6 +1828,7 @@ object DictateController {
             var uploadFile = audioFile
             try {
                 logLatency(latencyTrace, "coroutineStarted", coroutineScheduledNanos)
+                MaPrefsGuard.ensure() // the settings store cannot be killed by a cancelled save (8.12.2026)
                 dev.patrickgold.florisboard.dictate.engines.FrankfurtRelay.directOnce = sendDirect
                 reconcileActiveLanguage() // correct a stale active language before it's read for the request
                 // Local Silero VAD pass before spending an upload. Two purposes, both skipped for picked
@@ -2176,8 +2177,10 @@ object DictateController {
                 // shown, so a comparison run over an evening survives being forgotten.
                 val maSendMs = System.currentTimeMillis() - maSendStartedAt
                 debugTake?.answeredBy = engineOutcome?.engineId ?: ("legacy:" + account.providerId)
-                prefs.dictate.maLastSendMs.set(maSendMs)
-                prefs.dictate.maLastSendFormat.set(maFormatTag)
+                // setQuietly (8.12.2026): this save threw "cancelled" when the settings store had died (MaPrefsGuard),
+                // and the dictation ended there without a word, the text not typed and the audio deleted.
+                prefs.dictate.maLastSendMs.setQuietly(maSendMs)
+                prefs.dictate.maLastSendFormat.setQuietly(maFormatTag)
                 if (engineOutcome == null) _maStatus.value = "%.1fs \u00b7 %s".format(maSendMs / 1000.0, maFormatTag.uppercase())
                 // Prompt-echo guard (issue #77): on silent/unclear audio, Whisper-style models echo the
                 // transcription style prompt back verbatim (the old default was infamously returned as
@@ -2225,8 +2228,34 @@ object DictateController {
             } catch (c: CancellationException) {
                 // User aborted via the stop button: discard quietly (state set by cancelTranscription),
                 // never show an error. The audio is dropped in the finally block.
-                outcome = "cancelled"
-                throw c
+                if (coroutineContext[Job]?.isCancelled != false) {
+                    outcome = "cancelled"
+                    throw c
+                }
+                // A CANCELLATION HE DID NOT ASK FOR IS A FAILURE (8.12.2026). This job was not cancelled, yet something
+                // inside it threw CancellationException: the dead settings store (MaPrefsGuard), or a timeout that
+                // escaped. Before, it was taken for his stop: the job ended without a word, the audio was deleted and
+                // the line said "sending" for ever, so X had nothing left to keep. Now the audio stays, the history
+                // gets the take, and the chip offers Resend.
+                outcome = "unexpectedError"
+                debugTake?.error = "${c.javaClass.simpleName}: ${c.message.orEmpty().take(160)}"
+                MaLog.add("stt", "FAILED internal ${c.javaClass.simpleName} via $historyProviderName/$model (not cancelled by him): ${c.message?.take(160) ?: "no detail"}")
+                _pendingPrompts.value = emptyList()
+                keepAudio = retainFailedAudio(audioFile, live, recordedSeconds, force = true)
+                if (replayHistoryId == null) {
+                    withContext(kotlinx.coroutines.NonCancellable) {
+                        runCatching {
+                            recordFailedHistory(appContext, audioFile, account.providerId, historyProviderName, model, historyLanguage, recordedSeconds, historySource)
+                        }
+                    }
+                }
+                _state.value = UiState.Error(
+                    message = appContext.getString(R.string.dictate__error_unknown),
+                    kind = DictateApiException.Kind.UNKNOWN,
+                    action = if (keepAudio) ErrorAction.RESEND else ErrorAction.NONE,
+                    detail = "stopped inside TTT (${c.javaClass.simpleName}); the audio is kept",
+                    recoveries = if (keepAudio) recoveriesFor(appContext) else emptyList(),
+                )
             } catch (e: DictateApiException) {
                 outcome = "apiError"
                 debugTake?.error = "DictateApiException ${e.kind}: ${e.message.orEmpty().take(160)}"
@@ -2270,6 +2299,28 @@ object DictateController {
                 }
                 logLatency(latencyTrace, "terminal:$outcome")
                 debugTake?.outcome = outcome
+            }
+        }
+        maWatchSend(transcribeJob)
+    }
+
+    /**
+     * A send that has ended must not leave the line saying "sending" (8.12.2026). Every way out of the job sets
+     * the state itself; this is the net under them. Only while this job is still the current one and the line is
+     * not held: his stop, a hold and a resend all take the job away first, so they never come through here.
+     */
+    private fun maWatchSend(job: Job?) {
+        if (job == null) return
+        job.invokeOnCompletion {
+            val s = _state.value
+            if (transcribeJob === job && s is UiState.Transcribing && !s.held) {
+                MaLog.add("stt", "the send ended but the line still said sending: cleared")
+                _maStatus.value = ""
+                _state.value = UiState.Error(
+                    message = "The dictation stopped inside TTT",
+                    kind = DictateApiException.Kind.UNKNOWN,
+                    detail = "the send ended without a result; look in History for the audio",
+                )
             }
         }
     }
@@ -2790,6 +2841,7 @@ object DictateController {
                 }
             }
         }
+        maWatchSend(transcribeJob)
     }
 
     // --- Long-form segmented dictation (issue #170) ---------------------------------------------
@@ -3681,7 +3733,7 @@ object DictateController {
      */
     private suspend fun rememberLastDictation(text: String) {
         if (!prefs.dictate.rememberLastDictation.get() || text.isBlank()) return
-        prefs.dictate.lastDictation.set(text)
+        prefs.dictate.lastDictation.setQuietly(text)
     }
 
     /**
@@ -4042,7 +4094,7 @@ object DictateController {
      * is written to the in-memory cache, so a [maybePromptForReview] called right after sees the update.
      */
     private suspend fun creditAudioSeconds(seconds: Long) {
-        prefs.dictate.totalAudioSeconds.set(prefs.dictate.totalAudioSeconds.get() + seconds)
+        prefs.dictate.totalAudioSeconds.setQuietly(prefs.dictate.totalAudioSeconds.get() + seconds)
     }
 
     // --- Rewording / GPT engine (roadmap section 4) ---------------------------------------------

@@ -115,6 +115,7 @@
                 <action android:name="dev.ttt.engines.MATRIX"/>
                 <action android:name="dev.ttt.engines.STYLE_MATRIX"/>
                 <action android:name="dev.ttt.remote.LOG"/>
+                <action android:name="dev.ttt.remote.PREFS_TEST"/>
             </intent-filter>
         </receiver>
 <!-- allow http:// endpoints the user configures (e.g. a LAN Ollama / self-hosted server, #136); default providers all use https -->

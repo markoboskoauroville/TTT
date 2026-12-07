@@ -11448,3 +11448,27 @@ Benchmark clips 10 to 5 per language, seed clips excluded; `EngineScores` keeps 
 - MaReChatActivity rewritten; MaHistoryActivity restyled; RE long press = MaKeyPanel.
 - MaReChat: lesson(), looksLikeCorrection(), synced(); lessons first in the prompt.
 - MaRemoteDb: re/*.md synced, tokenWorks(), local deletes go to the repository; MaReScreen token field removed; MediaScreen KLIPY field removed; KeyImporter: GitHub token and KLIPY key from files.
+
+## 8.12.2026 – the stalled transcription: JetPref's worker killed by a cancelled save
+
+Symptom (Marko, Nothing, build 726): the braille spinner turns for ever after a dictation, nothing is typed, the audio is not in History, X leaves nothing to re-transcribe. It came back several times a week and a restart of the keyboard cured it.
+
+What the phone said: state Transcribing; status "done (Deepgram via Frankfurt, 1.3 s)"; MaLog had "trimmed N%" for the take and then neither "commit" nor "FAILED"; Frankfurt `/status` running 0; the bug report's thread dump had no TTT thread in a network call or a lock; `am broadcast -a dev.ttt.remote.RE_ENGINE --es e qwen` (one `prefs.dictate.maReEngine.set`) wrote "error: JobCancellationException" to engines_log.txt.
+
+Mechanism (JetPref 0.3.0 `DataStore.kt`, unchanged on its main branch):
+
+    scope.launch { eventQueue.consumeEach { event ->
+        val result = runCatchingCancellationAware { handleEvent(event) }
+        event.done.send(result) } }                      // the only worker
+    set() -> eventQueue.send(event); event.done.consumeFirst()
+
+`consumeFirst` is `consume { receive() }`: when the calling coroutine is cancelled while it waits, `event.done` is cancelled. The worker's `event.done.send(result)` then throws CancellationException, outside the runCatching, `consumeEach` cancels `eventQueue` and the worker ends. Every later `eventQueue.send` throws CancellationException: no setting can be saved until the process restarts (the values still change in memory, they are lost at the restart).
+
+In `transcribe()` the first save after the engine's answer is `prefs.dictate.maLastSendMs.set`. Its CancellationException reached `catch (c: CancellationException) { outcome = "cancelled"; throw c }`, written for the stop button: the finally block deleted the audio, the job ended as cancelled, and nobody set the state. `cancelTranscription` (X) then found no file for `maKeepCancelledAudio`.
+
+Rejected: a newer JetPref (the same code); vendoring the library (duplicate classes against the KSP-generated model, a build risk for one line); wrapping every `.set(` call (hundreds, and jetpref-ui's own are out of reach). Chosen: wrap the handler each setting holds (`MaPrefsGuard`), because every caller goes through it.
+
+The three nets, in order: the guard (the store cannot die this way), `setQuietly` on the dictation path (a dead store cannot end a dictation), the CancellationException rule and `maWatchSend` (a job that ends any other way keeps the audio and clears the line).
+
+Measured: see the build's entry in TAKEOVER.md for the adb PREFS_TEST figures.
+
