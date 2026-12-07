@@ -33,7 +33,8 @@ import java.net.URL
  * or goes silent and folded at the bottom), that is why the card lives here. It answers voiced with
  * POST /cardack {"ok": true|false} (Termux's `am` never waits for a broadcast result); false = notifications are off for
  * this app, and voiced falls back to its own Termux:API card.
- * The three buttons come back here and are passed to voiced: pause/play, stop, restart.
+ * The three buttons come back here and are passed to voiced: pause/play, quieter, louder (7.12.2026; stop, restart and
+ * next are on voiced's own "Voice controls" card).
  */
 class VoiceCardReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -111,8 +112,10 @@ class VoiceCardReceiver : BroadcastReceiver() {
             // the normal ones, so Android shows it expanded at the top of the shade (no sound, no pop-up: the channel decides those)
             .also { @Suppress("DEPRECATION") it.setPriority(Notification.PRIORITY_MAX) }
             .addAction(action(if (paused) "▶ play" else "⏸ pause", "pause", 1))
-            .addAction(action("⏹ stop", "stop", 2))
-            .addAction(action("↻ restart", "restart", 3))
+            // 7.12.2026 (Marko: "I cannot hear it. Please give me controls."): the volume pair here, beside pause/play;
+            // stop, restart and next are on the phone voice's own "Voice controls" card
+            .addAction(action("🔉 quieter", "voldown", 2))
+            .addAction(action("🔊 louder", "volup", 3))
             .build()
         return runCatching { nm.notify(TAG, ID, n); 1 }.getOrDefault(2)
     }
@@ -124,6 +127,6 @@ class VoiceCardReceiver : BroadcastReceiver() {
         const val CHANNEL = "voice_subtitle"
         const val TAG = "voiced"
         const val ID = 8840
-        private val BUTTONS = setOf("pause", "stop", "restart")
+        private val BUTTONS = setOf("pause", "stop", "restart", "voldown", "volup")
     }
 }
