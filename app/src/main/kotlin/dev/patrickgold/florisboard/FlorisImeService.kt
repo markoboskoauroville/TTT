@@ -348,6 +348,7 @@ class FlorisImeService : LifecycleInputMethodService() {
         dev.patrickgold.florisboard.dictate.MaRemoteDb.attach(this)
         dev.patrickgold.florisboard.dictate.MaRemoteDb.maybePull()
         maWireCursorPad()
+        dev.patrickgold.florisboard.dictate.audio.VoicedGuard.watchOtherApps(this)   // 7.12.2026: talk guard for the phone's voice
         FlorisImeServiceReference = WeakReference(this)
         systemLocalesFlow.value = resources.configuration.locales
 

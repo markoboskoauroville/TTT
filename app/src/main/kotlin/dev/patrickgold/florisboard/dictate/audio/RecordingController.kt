@@ -102,7 +102,7 @@ class RecordingController(private val context: Context) {
         // is fed from the socket; anything else falls through to AudioRecord exactly as before.
         if (allowMacMic) {
             val link = MacMicLink.open(MAC_RATE)
-            if (link != null && startFromMac(link, pcmSink, onSourceLost)) return
+            if (link != null && startFromMac(link, pcmSink, onSourceLost)) { VoicedGuard.takeStarted(); return }
         }
         // Capture at whatever this phone actually offers, best first, rather than asking for 16 kHz
         // and letting AudioRecord's own resampler do the reduction. That resampler is a plain
@@ -137,6 +137,8 @@ class RecordingController(private val context: Context) {
         paused = false
         recording = true
         if (rec.recordingState != AudioRecord.RECORDSTATE_RECORDING) rec.startRecording()
+        VoicedGuard.ownSession = rec.audioSessionId
+        VoicedGuard.takeStarted()   // 7.12.2026: the phone's voice (voiced) waits while Marko talks
         thread = Thread {
             val buf = ByteArray(bufferSize)
             while (recording) {
@@ -300,6 +302,7 @@ class RecordingController(private val context: Context) {
     fun stop(): File? {
         if (!recording) return null
         recording = false
+        VoicedGuard.takeEnded()
         // AudioRecord.read(byte[], …) is blocking. Stop the native recorder first so a read waiting for
         // microphone frames returns before we join the capture thread. On the normal path, release only
         // after the reader exits; if stop fails, release early so the microphone still cannot leak.
