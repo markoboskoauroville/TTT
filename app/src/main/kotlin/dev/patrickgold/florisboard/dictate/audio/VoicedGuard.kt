@@ -42,6 +42,9 @@ object VoicedGuard {
     private var takeBeat: ScheduledFuture<*>? = null
     private var otherBeat: ScheduledFuture<*>? = null
     @Volatile private var watching = false
+    private var readerWatch: ScheduledFuture<*>? = null
+    @Volatile private var readerOn = false
+    private var readerBeatAt = 0L
 
     /** the audio session of TTT's own take, so it is not counted as "another app" */
     @Volatile var ownSession: Int = 0
@@ -73,6 +76,30 @@ object VoicedGuard {
             }, Handler(Looper.getMainLooper()))
             otherApps(am.activeRecordingConfigurations.orEmpty())
         }.onFailure { watching = false }
+    }
+
+    /**
+     * ONE VOICE ON THE PHONE (stage 3, 7.12.2026): while TTT's screen reader (MaReader) speaks or fetches, the phone's voice
+     * daemon waits (`"who":"reader"`), and goes on 0.8 s after the reader stops or pauses. The reader keeps its own voice,
+     * karaoke line, scroll-and-continue and watching; only the two voices never speak at once. He pressed the reader, so the
+     * reader wins. Checked once a second, posted only while it reads (a beat every 2 s) and once when it stops.
+     */
+    @Synchronized
+    fun watchReader() {
+        if (readerWatch != null) return
+        readerWatch = exec.scheduleWithFixedDelay({
+            val st = runCatching { dev.patrickgold.florisboard.dictate.MaReader.state }.getOrNull()
+            val on = st == dev.patrickgold.florisboard.dictate.MaReader.State.SPEAKING ||
+                st == dev.patrickgold.florisboard.dictate.MaReader.State.LOADING
+            val now = System.currentTimeMillis()
+            if (on && (!readerOn || now - readerBeatAt >= BEAT_SECONDS * 1000)) {
+                readerBeatAt = now
+                post(true, "reader")
+            } else if (!on && readerOn) {
+                post(false, "reader")
+            }
+            readerOn = on
+        }, 1, 1, TimeUnit.SECONDS)
     }
 
     @Synchronized
