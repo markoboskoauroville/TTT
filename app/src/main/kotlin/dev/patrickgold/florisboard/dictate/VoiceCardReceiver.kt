@@ -107,6 +107,9 @@ class VoiceCardReceiver : BroadcastReceiver() {
             .setShowWhen(false)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setCategory(Notification.CATEGORY_STATUS)
+            // the ranking still compares Notification.priority after the channel's importance: MAX puts the card first among
+            // the normal ones, so Android shows it expanded at the top of the shade (no sound, no pop-up: the channel decides those)
+            .also { @Suppress("DEPRECATION") it.setPriority(Notification.PRIORITY_MAX) }
             .addAction(action(if (paused) "▶ play" else "⏸ pause", "pause", 1))
             .addAction(action("⏹ stop", "stop", 2))
             .addAction(action("↻ restart", "restart", 3))
