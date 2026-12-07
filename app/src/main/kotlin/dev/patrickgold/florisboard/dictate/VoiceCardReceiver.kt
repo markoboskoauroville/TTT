@@ -1,0 +1,117 @@
+/*
+ * Copyright (C) 2026 Marko Bosko, Mantra Productions
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ */
+package dev.patrickgold.florisboard.dictate
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.graphics.drawable.Icon
+import java.net.HttpURLConnection
+import java.net.URL
+
+/**
+ * THE VOICE SUBTITLE CARD in the shade (Marko, 7.12.2026: "I am missing subtitles"; his rule of 15.11.2026: no pop-ups,
+ * everything in the shade, only while the voice speaks).
+ *
+ * The phone's voice daemon voiced (Termux, repo TERMUX_VOICE) sends the sentence being spoken here, by an explicit
+ * broadcast (`am broadcast -n com.mantraproductions.tttlight/dev.patrickgold.florisboard.dictate.VoiceCardReceiver`):
+ *   dev.ttt.voice.CARD  --es t <title> --es s <sentence> --es st <state line> --ez p <paused>
+ *   dev.ttt.voice.CLEAR
+ * and posts it on this app's own channel: normal importance (in the main part of the shade, expanded, on the lock
+ * screen with its words) but WITHOUT sound or vibration. Termux:API cannot make such a channel (it rings once per reading,
+ * or goes silent and folded at the bottom), that is why the card lives here. The result code tells voiced it was shown
+ * (1) or that notifications are off for this app (2), so voiced falls back to its own Termux:API card.
+ * The three buttons come back here and are passed to voiced: pause/play, stop, restart.
+ */
+class VoiceCardReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        when (intent.action) {
+            ACTION_CARD -> resultCode = show(context, intent)
+            ACTION_CLEAR -> {
+                context.getSystemService(NotificationManager::class.java)?.cancel(TAG, ID)
+                resultCode = 1
+            }
+            ACTION_BUTTON -> {
+                val path = intent.getStringExtra("b")?.takeIf { it in BUTTONS } ?: return
+                val pending = goAsync()
+                Thread {
+                    runCatching {
+                        val c = URL("http://127.0.0.1:8840/$path").openConnection() as HttpURLConnection
+                        c.connectTimeout = 800
+                        c.readTimeout = 1500
+                        c.requestMethod = "POST"
+                        c.doOutput = true
+                        c.outputStream.use { it.write(ByteArray(0)) }
+                        c.responseCode
+                        c.disconnect()
+                    }
+                    pending.finish()
+                }.start()
+            }
+        }
+    }
+
+    private fun show(context: Context, intent: Intent): Int {
+        val nm = context.getSystemService(NotificationManager::class.java) ?: return 2
+        if (!nm.areNotificationsEnabled()) return 2
+        if (nm.getNotificationChannel(CHANNEL) == null) {
+            nm.createNotificationChannel(NotificationChannel(CHANNEL, "Voice subtitle", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                description = "The sentence the phone's voice is speaking, while it speaks"
+                setSound(null, null)
+                enableVibration(false)
+                enableLights(false)
+                setShowBadge(false)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            })
+        }
+        val ch = nm.getNotificationChannel(CHANNEL)
+        if (ch == null || ch.importance == NotificationManager.IMPORTANCE_NONE) return 2
+        val title = intent.getStringExtra("t") ?: "Voice"
+        val sentence = intent.getStringExtra("s") ?: ""
+        val state = intent.getStringExtra("st") ?: ""
+        val paused = intent.getBooleanExtra("p", false)
+        fun action(label: String, path: String, code: Int): Notification.Action {
+            val pi = PendingIntent.getBroadcast(context, code,
+                Intent(context, VoiceCardReceiver::class.java).setAction(ACTION_BUTTON).putExtra("b", path),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            return Notification.Action.Builder(Icon.createWithResource(context, android.R.drawable.ic_media_pause), label, pi).build()
+        }
+        val n = Notification.Builder(context, CHANNEL)
+            .setSmallIcon(android.R.drawable.ic_lock_silent_mode_off)
+            .setContentTitle(title)
+            .setContentText(sentence)
+            .setSubText(state)
+            .setStyle(Notification.BigTextStyle().bigText(sentence))
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setShowWhen(false)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setCategory(Notification.CATEGORY_STATUS)
+            .addAction(action(if (paused) "▶ play" else "⏸ pause", "pause", 1))
+            .addAction(action("⏹ stop", "stop", 2))
+            .addAction(action("↻ restart", "restart", 3))
+            .build()
+        return runCatching { nm.notify(TAG, ID, n); 1 }.getOrDefault(2)
+    }
+
+    companion object {
+        const val ACTION_CARD = "dev.ttt.voice.CARD"
+        const val ACTION_CLEAR = "dev.ttt.voice.CLEAR"
+        const val ACTION_BUTTON = "dev.ttt.voice.BUTTON"
+        const val CHANNEL = "voice_subtitle"
+        const val TAG = "voiced"
+        const val ID = 8840
+        private val BUTTONS = setOf("pause", "stop", "restart")
+    }
+}

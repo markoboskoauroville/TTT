@@ -76,6 +76,15 @@
             android:name=".dictate.engines.EngineBenchmarkJob"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE"/>
+        <!-- 7.12.2026: the voice subtitle card, posted for the Termux voice daemon (voiced), silent, in the shade -->
+        <receiver
+            android:name=".dictate.VoiceCardReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="dev.ttt.voice.CARD"/>
+                <action android:name="dev.ttt.voice.CLEAR"/>
+            </intent-filter>
+        </receiver>
         <receiver
             android:name=".dictate.engines.EngineDebugReceiver"
             android:exported="true"
