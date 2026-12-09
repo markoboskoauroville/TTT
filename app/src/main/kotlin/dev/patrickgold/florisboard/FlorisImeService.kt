@@ -415,7 +415,18 @@ class FlorisImeService : LifecycleInputMethodService() {
         dev.patrickgold.florisboard.dictate.MaStartLog.mark("keyboard view being built")
         super.installViewTreeOwners()
         val content = window.window!!.findViewById<ViewGroup>(android.R.id.content)
-        content.addView(ImeRootView(this))
+        val root = ImeRootView(this)
+        content.addView(root)
+        // The first frame that really has the keyboard in it (9.12.2026): onWindowShown comes before anything is drawn.
+        root.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                if (root.height > 0) {
+                    dev.patrickgold.florisboard.dictate.MaStartLog.mark("keyboard drawn: first frame with the keys (height ${root.height} px)")
+                    root.viewTreeObserver.removeOnPreDrawListener(this)
+                }
+                return true
+            }
+        })
         // Disable the default input view placement
         return null
     }
@@ -459,7 +470,16 @@ class FlorisImeService : LifecycleInputMethodService() {
         FlorisImeServiceReference = WeakReference(null)
     }
 
+    override fun onShowInputRequested(flags: Int, configChange: Boolean): Boolean {
+        val show = super.onShowInputRequested(flags, configChange)
+        dev.patrickgold.florisboard.dictate.MaStartLog.mark("Android asked to SHOW the keyboard (answer: $show)")
+        return show
+    }
+
     override fun onStartInput(info: EditorInfo?, restarting: Boolean) {
+        if (info != null && info.inputType != 0) {
+            dev.patrickgold.florisboard.dictate.MaStartLog.mark("first text field got the focus (${info.packageName})")
+        }
         flogInfo { "restarting=$restarting info=${info?.debugSummarize()}" }
         super.onStartInput(info, restarting)
         if (info == null) return
