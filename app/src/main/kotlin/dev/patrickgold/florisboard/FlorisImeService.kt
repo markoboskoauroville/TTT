@@ -325,6 +325,7 @@ class FlorisImeService : LifecycleInputMethodService() {
     private val wallpaperChangeReceiver = WallpaperChangeReceiver()
 
     init {
+        dev.patrickgold.florisboard.dictate.MaStartLog.mark("Android asked for the keyboard")
         setTheme(R.style.FlorisImeTheme)
     }
 
@@ -485,6 +486,7 @@ class FlorisImeService : LifecycleInputMethodService() {
     }
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
+        dev.patrickgold.florisboard.dictate.MaStartLog.mark("first text field tapped (keyboard asked to show)")
         flogInfo { "restarting=$restarting info=${info?.debugSummarize()}" }
         super.onStartInputView(info, restarting)
         // Settings from his other phones (MaSettingsSync, off unless he switched it on), at most once a minute.

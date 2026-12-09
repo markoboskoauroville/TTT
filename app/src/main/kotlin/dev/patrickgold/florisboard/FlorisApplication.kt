@@ -126,6 +126,7 @@ class FlorisApplication : Application() {
             }
 
             init()
+            dev.patrickgold.florisboard.dictate.MaStartLog.mark("app start work on the main thread finished")
         } catch (e: Exception) {
             CrashUtility.stageException(e)
             return
@@ -151,7 +152,9 @@ class FlorisApplication : Application() {
     }
 
     fun init() {
+        dev.patrickgold.florisboard.dictate.MaStartLog.mark("phone unlocked, start continues")
         cacheDir?.deleteContentsRecursively()
+        dev.patrickgold.florisboard.dictate.MaStartLog.mark("cache folder emptied")
         scope.launch {
             val result = FlorisPreferenceStore.initAndroid(
                 context = this@FlorisApplication,
