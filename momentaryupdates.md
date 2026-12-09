@@ -806,3 +806,6 @@ voices. Stopped here: a further build plus a full suite (~1 h) would not finish 
 > "What I noticed after last version of TTT, the keyboard after restarting the phone, it needs a long time to start. I am trying to type and keyboard is not showing up. Please optimize starting of the keyboard when system starts." (Marko, 9.12.2026, about 17:36, Pixel 7)
 
 **Status:** saved first.
+
+**Status (9.12.2026):** built blind (no phone reachable from the cloud): the keyboard no longer waits behind the word model, books, sync and model checks at start; every start step is timed in the log (TTT-START). Needs one measured reboot to find the real delay.
+

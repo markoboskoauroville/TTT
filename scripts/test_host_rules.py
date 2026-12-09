@@ -112,6 +112,10 @@ check("A dictation opens the box when the Style badge is on, never from inside t
 check("Type goes into the field he came from (never sent)", "MaReResult.acceptFor(" in box)
 check("Settings: Auto correction and AI holds the style switch and the engine", '"Auto correction and AI"' in code(SRC / "app/settings/dictate/MaAutoScreen.kt")
       and "MaStyleBox.setOn(" in code(SRC / "app/settings/dictate/MaAutoScreen.kt") and "MaReEngine.setEngine(e)" in code(SRC / "app/settings/dictate/MaAutoScreen.kt"))
+appk = code(SRC / "FlorisApplication.kt")
+check("FAST START: the keyboard can draw before the word model, books, sync and model checks load; every step is timed (TTT-START)",
+      appk.index("preferenceStoreLoaded.value = true") < appk.index("MaNgram.initialize(this@FlorisApplication)")
+      and "Thread.sleep(120_000L)" in appk and 'MaStartLog.mark("keyboard on screen for the first time")' in code(SRC / "FlorisImeService.kt"))
 check("RE usage habits are logged", "MaReHabits.note(" in pop and "usage_habits" in code(SRC / "dictate/MaReChat.kt"))
 check("RE pop-up opens from the RE key", "popup = MaReChat.popupOn(context)" in chat)
 check("RE long press is the key panel", "MaKeyPanel(" in row[i:j] and "DropdownMenu" not in row[i:j])

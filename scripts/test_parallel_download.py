@@ -84,7 +84,8 @@ check("downloads go to the shared folder when allowed", "MaSharedModels.download
 check("exact size means usable at once", "State.READY, State.CHECKING -> sharedFile(m)" in shared)
 check("a wrong size is refused with a reason", "not ${m.sizeBytes}: not used." in shared)
 check("checksum checked once, remembered by size and time", '"${f.length()}|${f.lastModified()}"' in shared)
-check("checked at every start", "MaSharedModels.verifyInBackground(this)" in app)
+# 9.12.2026: still at every start, two minutes in, so a boot is not slowed by reading the models.
+check("checked at every start", "MaSharedModels.verifyInBackground(appForMove)" in app)
 check("the running model prefers the shared copy", "MaSharedModels.usableFile(context, m) ?: privateFile(context, m)" in phone)
 check("All files access declared", "android.permission.MANAGE_EXTERNAL_STORAGE" in manifest)
 check("asked from settings, never at start", "ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION" in section

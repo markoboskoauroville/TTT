@@ -83,6 +83,7 @@ class FlorisApplication : Application() {
         // keyboard starts there: two processes on one preference store would corrupt it, and init
         // empties the cache directory.
         if (isLlmProcess()) return
+        dev.patrickgold.florisboard.dictate.MaStartLog.mark("app created")
         FlorisApplicationReference = WeakReference(this)
         dev.patrickgold.florisboard.dictate.llm.MaLocalLlm.attach(this)
         // The key ring is read before every call that needs an API key, from places that were never
@@ -92,12 +93,17 @@ class FlorisApplication : Application() {
         dev.patrickgold.florisboard.dictate.MaClaudeCost.attach(this)
         // Models already in Download/models/: used at once at the exact size, their checksum checked
         // once in the background (MaSharedModels). Every start, so also the first after an update.
-        dev.patrickgold.florisboard.dictate.llm.MaSharedModels.verifyInBackground(this)
+        // FAST START (Marko, 9.12.2026: "keyboard after restarting the phone needs a long time to start"): model checksums and
+        // the model move read hundreds of megabytes; right after a boot every app is fighting for the disk and the processor.
+        // They wait two minutes, at the lowest priority; nothing the keyboard shows needs them.
         // Models still in the private folder move to Documents/TTTmini/models/, where adb and the Mantra
         // file transfer can copy them to another phone (Marko, 8.11.2026). Background, once per start.
         val appForMove = this
-        Thread({ runCatching { dev.patrickgold.florisboard.dictate.provider.LocalTranscriptionProvider.migrateToShared(appForMove) } },
-            "ma-model-move").apply { priority = Thread.MIN_PRIORITY }.start()
+        Thread({
+            runCatching { Thread.sleep(120_000L) }
+            runCatching { dev.patrickgold.florisboard.dictate.llm.MaSharedModels.verifyInBackground(appForMove) }
+            runCatching { dev.patrickgold.florisboard.dictate.provider.LocalTranscriptionProvider.migrateToShared(appForMove) }
+        }, "ma-model-move").apply { priority = Thread.MIN_PRIORITY; isDaemon = true }.start()
         dev.patrickgold.florisboard.dictate.provider.OpenAiCompatibleClient.claudeUsageListener =
             { model, input, output -> dev.patrickgold.florisboard.dictate.MaClaudeCost.record(model, input, output) }
         try {
@@ -112,6 +118,7 @@ class FlorisApplication : Application() {
             FlorisEmojiCompat.init(this)
 
             if (!UserManagerCompat.isUserUnlocked(this)) {
+                dev.patrickgold.florisboard.dictate.MaStartLog.mark("phone still locked after boot: waiting for the first unlock")
                 cacheDir?.deleteContentsRecursively()
                 extensionManager.value.init()
                 registerReceiver(BootComplete(), IntentFilter(Intent.ACTION_USER_UNLOCKED))
@@ -151,6 +158,7 @@ class FlorisApplication : Application() {
                 datastoreName = FlorisPreferenceModel.NAME,
             )
             Log.i("PREFS", result.toString())
+            dev.patrickgold.florisboard.dictate.MaStartLog.mark("settings loaded")
             // A cancelled save must not kill the settings store (MaPrefsGuard, 8.12.2026).
             dev.patrickgold.florisboard.dictate.MaPrefsGuard.install()
             DictateLegacyMigrator.migrateIfNeeded(this@FlorisApplication)
@@ -180,21 +188,28 @@ class FlorisApplication : Application() {
             DictateLegacyMigrator.addWhatsAppKeyIfNeeded()
             DictateLegacyMigrator.addEngineKeysIfNeeded()
             MaLog.initialize(this@FlorisApplication)
-            MaNgram.initialize(this@FlorisApplication)
+            dev.patrickgold.florisboard.dictate.MaStartLog.logOpen()
             dev.patrickgold.florisboard.dictate.MaProviders.appContext = this@FlorisApplication
+            DictateLegacyMigrator.restoreKeysFromVaultIfEmpty(this@FlorisApplication)
+            DictateLegacyMigrator.reofferRateAndDonateIfNeeded()
+            preferenceStoreLoaded.value = true
+            dev.patrickgold.florisboard.dictate.MaStartLog.mark("settings ready, keyboard can draw")
+            // FAST START (9.12.2026): the word model, the address book, the place book, his corrections, the history
+            // backfill, the settings sync and the Claude outbox are not needed to SHOW the keyboard. They used to run before
+            // this point; now the keyboard gets the processor first and they follow a moment later, in the same order.
+            kotlinx.coroutines.delay(1500L)
+            MaNgram.initialize(this@FlorisApplication)
             dev.patrickgold.florisboard.dictate.nlp.MaAddressBook.initialize(this@FlorisApplication)
             dev.patrickgold.florisboard.dictate.nlp.MaPlaces.initialize(this@FlorisApplication)
             MaDictationCorrections.initialize(this@FlorisApplication)
             // After initialize, which loads whatever the model already knows, so the backfill adds
             // to it rather than racing the load and being overwritten by it.
             MaNgram.backfillFromHistory(this@FlorisApplication)
-            DictateLegacyMigrator.restoreKeysFromVaultIfEmpty(this@FlorisApplication)
-            DictateLegacyMigrator.reofferRateAndDonateIfNeeded()
-            preferenceStoreLoaded.value = true
             dev.patrickgold.florisboard.dictate.MaSettingsSync.attach(this@FlorisApplication)
             dev.patrickgold.florisboard.dictate.MaSettingsSync.maybePull()
             // Messages to Claude Code sessions still waiting from before (an update, a restart) go now.
             runCatching { dev.patrickgold.florisboard.dictate.MaClaudeLink.flush(this@FlorisApplication) }
+            dev.patrickgold.florisboard.dictate.MaStartLog.mark("background loading done")
         }
         extensionManager.value.init()
         clipboardManager.value.initializeForContext(this)

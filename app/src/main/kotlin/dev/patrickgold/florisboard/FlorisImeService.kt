@@ -342,6 +342,7 @@ class FlorisImeService : LifecycleInputMethodService() {
 
     override fun onCreate() {
         super.onCreate()
+        dev.patrickgold.florisboard.dictate.MaStartLog.mark("keyboard service created")
         dev.patrickgold.florisboard.dictate.MaReSkill.attach(this)
         dev.patrickgold.florisboard.dictate.MaReStyle.attach(this)
         dev.patrickgold.florisboard.dictate.MaSpelling.attach(this)
@@ -410,6 +411,7 @@ class FlorisImeService : LifecycleInputMethodService() {
     }
 
     override fun onCreateInputView(): View? {
+        dev.patrickgold.florisboard.dictate.MaStartLog.mark("keyboard view being built")
         super.installViewTreeOwners()
         val content = window.window!!.findViewById<ViewGroup>(android.R.id.content)
         content.addView(ImeRootView(this))
@@ -698,6 +700,7 @@ class FlorisImeService : LifecycleInputMethodService() {
     }
 
     override fun onWindowShown() {
+        dev.patrickgold.florisboard.dictate.MaStartLog.mark("keyboard on screen for the first time")
         super.onWindowShown()
         if (windowController.onWindowShown()) {
             flogInfo(LogTopic.IMS_EVENTS)
