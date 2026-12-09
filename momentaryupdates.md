@@ -800,3 +800,9 @@ voices. Stopped here: a further build plus a full suite (~1 h) would not finish 
 
 **Status (23.11.2026):** built: the box (Original / Style / Reprompt / New message, Type, model row Sonnet-Opus-Haiku-Groq), the STYLE badge on the recorder, the RE key opens Reprompt, Settings "Auto correction and AI" with the two options. RE pop-up and chat removed from the keys. Not yet on a phone.
 
+
+## 9.12.2026, Marko (said in a Mac session, forwarded): the keyboard starts too slowly after a phone restart
+
+> "What I noticed after last version of TTT, the keyboard after restarting the phone, it needs a long time to start. I am trying to type and keyboard is not showing up. Please optimize starting of the keyboard when system starts." (Marko, 9.12.2026, about 17:36, Pixel 7)
+
+**Status:** saved first.
