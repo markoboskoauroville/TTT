@@ -59,3 +59,7 @@ It returned true while the take still went to the USB camera (another app alread
 - A status line that is not cleared at the start of a take shows the last take's "done" over a take that never got that far, and under one that died after it. Do not read it as proof of where this take is.
 - A library worker that answers through a channel the caller owns can be killed by the caller's cancellation. Wait for it in NonCancellable.
 
+
+
+## 12.12.2026: a chain of rewrites must stay tied to the source
+Marko: "the source is lost, because second step is looking in the first step, and is not connected to the source." A second step (Reprompt) that takes the first step's output (Style) as its input loses his own words. Every step of a rewrite chain gets the SOURCE as its subject and the earlier result only as a named reference. Any new step added to the box follows `repromptMsgs`.

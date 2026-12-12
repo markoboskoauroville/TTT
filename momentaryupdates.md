@@ -816,3 +816,11 @@ voices. Stopped here: a further build plus a full suite (~1 h) would not finish 
 > "Please fix my TTT keyboard. It has bug. And the bug is when I am doing this kind of reprompting or how we call this? Style. A style change. When I have it enable style change, then it automatically change the style and then I want to reprompt. Reprompt, and then it reprompts my changed message. No. The whole system must understand the source message, and there is a changed message. So if I prompt, change the source message, then it understands what is the source. Now the source is lost, because second step is looking in the first step, and is not connected to the source. Please fix this in TTT."
 
 **Status:** saved first.
+
+## 12.12.2026, Marko (same session, a moment later): a Send Source button in the box
+
+> "Also in TTT I'm missing button Send Source. When this UI open and I don't like image, I don't like what it's there, I can just press a button Send Source."
+
+**Status:** saved first.
+
+**Status (12.12.2026):** built: a Reprompt always sends Original as the message in the field and the newest changed version (New message, else Style) named as a changed version (MaStyleBox.repromptMsgs, CHANGED_PREFIX); key Send Source on the Style, Reprompt and New message tabs types Original into the app. Test scripts/test_reprompt_source.py (11 checks). Not yet tried on a phone.

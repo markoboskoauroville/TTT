@@ -250,15 +250,37 @@ object MaStyleBox {
     private fun backupNote(): String =
         if (engine != MaReEngine.QWEN && MaReEngine.lastAnswered.startsWith("groq:")) "Anthropic did not answer: Groq wrote it (backup)." else ""
 
+    /** Said to the model with a changed version, so it never takes that version for his own words. */
+    const val CHANGED_PREFIX = "A changed version of that message already exists (written by the Style step or after an earlier " +
+        "instruction). It is NOT the source: the source is the message in the field above, in his own words. Work from the " +
+        "source. Use the changed version only as what he has already seen, and take from it only what the next instruction " +
+        "refers to.\nChanged version:\n"
+
+    /**
+     * The request of a Reprompt (12.12.2026). Marko: "it reprompts my changed message. No. The whole system must understand
+     * the source message, and there is a changed message ... Now the source is lost, because second step is looking in the
+     * first step, and is not connected to the source."
+     * Until then the instruction was applied to the newest text (New message, else Style), and Original was never sent.
+     * Now the SOURCE (Original, his own words) is always the message in the field; the newest changed version goes along,
+     * named as a changed version, so every step is tied to the source and nothing drifts from step to step.
+     */
+    fun repromptMsgs(original: String, styled: String, newMessage: String, instruction: String): List<MaReChat.Msg> {
+        val changed = newMessage.ifBlank { styled }.trim()
+        val source = original.trim().ifBlank { changed }            // nothing dictated or in the field: the newest text is all there is
+        val out = ArrayList<MaReChat.Msg>()
+        if (source.isNotBlank()) out.add(MaReChat.Msg(true, MaReSession.FIELD_PREFIX + source))
+        if (changed.isNotBlank() && changed != source) out.add(MaReChat.Msg(true, CHANGED_PREFIX + changed))
+        out.add(MaReChat.Msg(true, instruction))
+        return out
+    }
+
     /** Reprompt: his instruction, about the text in the box when there is one; the answer lands on New message. */
     fun reprompt(app: Context, instruction: String) {
         val t = instruction.trim()
         if (t.isEmpty() || writing) return
         asked = t
         writing = true; status = ""
-        // What he is working on: the newest of New message, Style, Original.
-        val base = newMessage.ifBlank { styled.ifBlank { original } }
-        val msgs = listOfNotNull(base.takeIf { it.isNotBlank() }?.let { MaReChat.Msg(true, MaReSession.FIELD_PREFIX + it) }, MaReChat.Msg(true, t))
+        val msgs = repromptMsgs(original, styled, newMessage, t)
         MaReHabits.note("reprompt in the box", "${t.length} chars")
         MaReChat.scope.launch {
             val r = runCatching { ask(app, msgs) }
@@ -450,6 +472,14 @@ private fun StyleBoxScreen(onType: (String) -> Unit, onClose: () -> Unit) {
                         "Type", Modifier.weight(2.2f), icon = Icons.Default.Check, ring = MaHost.RingOn,
                         enabled = current().isNotBlank(), fontSize = 15,
                     ) { onType(current()) }
+                }
+                // Send Source (Marko, 12.12.2026: "When this UI open and I don't like what it's there, I can just press a
+                // button Send Source"): his own words go into the app from any tab, whatever Style or a reprompt wrote.
+                if (b.tab != MaStyleBox.ORIGINAL) {
+                    MaHostKey("Send Source", Modifier.weight(1.7f), enabled = b.original.isNotBlank(), fontSize = 12) {
+                        b.tab = MaStyleBox.ORIGINAL
+                        onType(b.original)
+                    }
                 }
                 MaHostKey(null, Modifier.weight(0.8f), icon = Icons.Default.ContentCopy, enabled = current().isNotBlank()) {
                     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager

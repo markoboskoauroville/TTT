@@ -137,3 +137,9 @@ NOT done / untested: (1) `wa_remote draftphoto` and `send --photo` (live-stream 
 
 ## 15.11.2026, USB microphone stuck (Marko: "I cannot switch from USB microphone to the phone microphone")
 Diagnosis on the Pixel 7 (logcat TTT-MIC): `setPreferredDevice(built-in, id 21)` returned true yet `routedDevice` was the USB input (Sony ILCE-7M5, id 33); dumpsys shows TTT sharing the audio patch of Manual Camera's already-open USB capture, so Android reused that input. Fix (RecordingController.openPinned): after start the route is read back; if it is not the chosen device the take is reopened with another source (VOICE_RECOGNITION, CAMCORDER, UNPROCESSED, VOICE_COMMUNICATION); if none honours it the panel shows "last take: <device> took it, not the choice". Not yet proven on the real USB: Marko tests.
+
+
+## 12.12.2026: the box keeps the source (Mac session mac1_11-12)
+- Reprompt bug: the instruction was applied to the newest text (New message, else Style) and Original was never sent, so each step drifted from his words. Now `MaStyleBox.repromptMsgs`: Original = the message in the field, the newest changed version goes along under `CHANGED_PREFIX` ("NOT the source"), the instruction last. With no Original (RE key on an empty field) the newest text is the source.
+- New key **Send Source** in the box (tabs Style, Reprompt, New message): types Original into the app.
+- Test: scripts/test_reprompt_source.py. NOT tried on a phone or the emulator yet; rule 12 (export of the Nothing's UI before an upgrade) was not done, no phone was reachable from this session, and default_config.json was not touched.
