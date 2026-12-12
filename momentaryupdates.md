@@ -809,3 +809,10 @@ voices. Stopped here: a further build plus a full suite (~1 h) would not finish 
 
 **Status (9.12.2026):** built blind (no phone reachable from the cloud): the keyboard no longer waits behind the word model, books, sync and model checks at start; every start step is timed in the log (TTT-START). Needs one measured reboot to find the real delay.
 
+
+
+## 12.12.2026, Marko (said in a Mac session): a reprompt loses the source message when Style is on
+
+> "Please fix my TTT keyboard. It has bug. And the bug is when I am doing this kind of reprompting or how we call this? Style. A style change. When I have it enable style change, then it automatically change the style and then I want to reprompt. Reprompt, and then it reprompts my changed message. No. The whole system must understand the source message, and there is a changed message. So if I prompt, change the source message, then it understands what is the source. Now the source is lost, because second step is looking in the first step, and is not connected to the source. Please fix this in TTT."
+
+**Status:** saved first.
