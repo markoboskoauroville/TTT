@@ -63,3 +63,9 @@ It returned true while the take still went to the USB camera (another app alread
 
 ## 12.12.2026: a chain of rewrites must stay tied to the source
 Marko: "the source is lost, because second step is looking in the first step, and is not connected to the source." A second step (Reprompt) that takes the first step's output (Style) as its input loses his own words. Every step of a rewrite chain gets the SOURCE as its subject and the earlier result only as a named reference. Any new step added to the box follows `repromptMsgs`.
+
+## 12.12.2026: two pushes a minute apart, the older build took "Latest"
+The request commit (9a126cb0, build 731) and the fix (99668eb6, build 732) were pushed 51 s apart. Both workflows ran; 731 finished
+last and was marked Latest, so the phone's update would have offered the build WITHOUT the fix. Corrected by hand
+(`gh release edit build-732 --latest`). Rule: after a build, read which release is Latest and that its number is the newest;
+push the request and the code far enough apart, or let the first run finish.
