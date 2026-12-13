@@ -69,3 +69,7 @@ The request commit (9a126cb0, build 731) and the fix (99668eb6, build 732) were 
 last and was marked Latest, so the phone's update would have offered the build WITHOUT the fix. Corrected by hand
 (`gh release edit build-732 --latest`). Rule: after a build, read which release is Latest and that its number is the newest;
 push the request and the code far enough apart, or let the first run finish.
+
+## 13.12.2026: a list that follows the newest item must watch the content, not only the count
+The thread scrolled to its last row when the row count changed; an answer replaces the "is writing" card in place, the count stays, the taller card stayed half under the edge. Key the scroll on what can grow (answers, styled text), and look at the screenshot after the answer, not only after the request.
+Also: the Pixel_7_API_35 emulator is shared by sessions; another session drove it during this test (its own app came to the front over the box). `dispatch acquire android-emulator` first; if someone is on it anyway, a separate AVD (avdmanager create avd ... -d pixel_7, own port) keeps the tests apart, and is deleted afterwards.

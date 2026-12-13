@@ -518,8 +518,10 @@ private fun StyleBoxScreen(onType: (String, String) -> Unit, onClose: () -> Unit
         if (b.writing) { add(ThreadRow.Asked(b.asking)); add(ThreadRow.Writing) }
     }
     fun rowOfReply(i: Int) = (if (b.hasStyle()) 2 else 1) + 2 * i + 1
-    // The newest at the bottom, in view: when a version or an instruction is added, the thread follows it.
-    LaunchedEffect(rows.size) { if (rows.isNotEmpty()) list.animateScrollToItem(rows.lastIndex) }
+    // The newest at the bottom, in view: when a version or an instruction is added, the thread follows it. Keyed on the
+    // answers too: an answer takes the place of the "is writing" card (same row count, a taller card), and on the
+    // emulator (build 734) the new card was left half below the edge when only the row count was watched.
+    LaunchedEffect(rows.size, b.replies.size, b.styled.isBlank()) { if (rows.isNotEmpty()) list.animateScrollToItem(rows.lastIndex) }
     fun jump(row: Int) { scope.launch { list.animateScrollToItem(row.coerceIn(0, (rows.size - 1).coerceAtLeast(0))) } }
 
     Box(modifier = Modifier.fillMaxSize().statusBarsPadding().imePadding()) {

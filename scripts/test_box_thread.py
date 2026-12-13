@@ -53,7 +53,8 @@ check("the T-arrow key is named for TalkBack and adb", 'contentDescription = "Ty
 check("Type types through the one path (MaStyleBox.type -> acceptFor, never sent)",
       "if (MaStyleBox.type(text, which))" in t and "MaReResult.acceptFor(t, pkg, fieldId" in t)
 check("the T-arrow glyph is a T and an arrow, tinted by the key", "M2.5,5 H12.5 M7.5,5 V19" in icon and "L21.5,14" in icon)
-check("the newest version scrolls into view", "LaunchedEffect(rows.size)" in scr and "animateScrollToItem(rows.lastIndex)" in scr)
+check("the newest version scrolls into view, also when an answer replaces the writing card",
+      "LaunchedEffect(rows.size, b.replies.size, b.styled.isBlank())" in scr and "animateScrollToItem(rows.lastIndex)" in scr)
 check("the box may take the whole screen (no 36 % cap)", "0.36f" not in t and "weight(1f, fill = false)" in scr)
 check("a tap on a card chooses it for Type and Copy", "onChoose = { b.tab = MaStyleBox.NEW; b.pick = row.i }" in scr
       and "MaStyleBox.NEW -> b.picked()?.text.orEmpty()" in scr)

@@ -832,3 +832,5 @@ voices. Stopped here: a further build plus a full suite (~1 h) would not finish 
 > You can, for example, make an icon at each of these windows when there is a history of corrections, which is a T, which means type, and the arrow, so I can type any of them. I can go back and forth with text. That's the idea. Please build new TTT."
 
 **Status:** saved first.
+
+**Status (13.12.2026):** built 734 + 735: the box is a vertical thread (Original, Style 1, every Reprompt answer under its instruction), each card with a T-arrow key that types that exact version; the box may take the whole screen; RE on a field holding a version reopens the thread. Proven on the Pixel 7 emulator with Sonnet (TAKEOVER.md 13.12.2026). Not on his phones yet (none connected).
