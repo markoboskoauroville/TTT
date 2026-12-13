@@ -54,4 +54,3 @@ description: TTT, Talk to Type Advanced Keyboard (repo TTT, folder TTT_MINI): Ma
 - **Pressable controls highlight** on hover/press, nothing else does: MANTRA_MANIFEST modules/workflow-interface.md, "Pressable controls highlight" (Marko 10.11.2026).
 
 **Copyright footer (10.11.2026):** at the very bottom of the app's Settings, one muted centred line "© 2026 Mantra Productions" (MANTRA_MANIFEST modules/copyright-footer.md).
-32. THE SOURCE IS NEVER LOST (12.12.2026): every step in the box (Style, Reprompt, any later one) gets Original as the message in the field; an earlier result goes along only as a named changed version (MaStyleBox.repromptMsgs, CHANGED_PREFIX). Key Send Source types Original from any tab. Test scripts/test_reprompt_source.py.
