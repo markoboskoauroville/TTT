@@ -73,3 +73,5 @@ push the request and the code far enough apart, or let the first run finish.
 ## 13.12.2026: a list that follows the newest item must watch the content, not only the count
 The thread scrolled to its last row when the row count changed; an answer replaces the "is writing" card in place, the count stays, the taller card stayed half under the edge. Key the scroll on what can grow (answers, styled text), and look at the screenshot after the answer, not only after the request.
 Also: the Pixel_7_API_35 emulator is shared by sessions; another session drove it during this test (its own app came to the front over the box). `dispatch acquire android-emulator` first; if someone is on it anyway, a separate AVD (avdmanager create avd ... -d pixel_7, own port) keeps the tests apart, and is deleted afterwards.
+
+- **13.12.2026: `git add mine && git commit` also commits what someone else had staged.** A worker took another worker's staged line in skills/ttt/SKILL.md into d4f49a97 and had to undo it (5ba45d0f). When the index already holds foreign changes, commit with a pathspec: `git commit <my files> -m ...` (commits only those paths, leaves the rest staged).
