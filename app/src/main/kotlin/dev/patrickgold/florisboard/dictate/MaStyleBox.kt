@@ -166,6 +166,33 @@ object MaStyleBox {
     /** The box is on screen: a dictation made inside it is typed into its own field, never opens a second box. */
     @Volatile var visible = false
 
+    // ---- REPROMPTING = NO STYLING (Marko, 13.12.2026): "When I am reprompting then I don't need styling ... so it doesn't
+    // create this effect of styling inside styling which is confusing. Styling badge and transcription should be off
+    // automatically when I am in the process of reprompting my text." While a reprompt window is open (this box, or the
+    // older MaRepromptActivity), what he dictates there is an instruction: the badge shows STYLE off and the transcription
+    // gets none of the AI passes (phone style, spell check, auto-format, auto-apply prompts). His saved choice is NOT
+    // changed: when the window closes, the badge and the next dictation are styled exactly as before.
+
+    /** How many reprompt windows are open (a counter, so an old window closing late cannot end a newer one's reprompt). */
+    @Volatile private var windows = 0
+
+    /** A reprompt window is open: styling is off for now (Compose reads this, so the badge follows at once). */
+    var reprompting by mutableStateOf(false)
+        private set
+
+    /** Now, from any thread: true while a reprompt window is open. */
+    fun repromptingNow(): Boolean = windows > 0
+
+    fun repromptWindowOpened() { windows++; reprompting = true; MaLog.add("box", "reprompting: styling off") }
+    fun repromptWindowClosed() {
+        windows = (windows - 1).coerceAtLeast(0)
+        reprompting = windows > 0
+        if (!reprompting) MaLog.add("box", "reprompt over: styling back to ${provider(appCtx ?: return)}")
+    }
+
+    /** What the badge shows right now: OFF while reprompting, else his choice. */
+    fun badgeProvider(c: Context): String = if (reprompting) OFF else shownProvider(c)
+
     var original by mutableStateOf("")
     var styled by mutableStateOf("")
     var tab by mutableStateOf(ORIGINAL)
@@ -444,6 +471,7 @@ class MaStyleBoxActivity : ComponentActivity() {
         MaRemoteDb.attach(this)
         MaReChat.ensureMemory()
         MaStyleBox.visible = true
+        MaStyleBox.repromptWindowOpened()
         MaStyleBox.openedAt = System.currentTimeMillis()
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(background = MaHost.Bg, surface = MaHost.Bg)) {
@@ -454,6 +482,7 @@ class MaStyleBoxActivity : ComponentActivity() {
 
     override fun onDestroy() {
         MaStyleBox.visible = false
+        MaStyleBox.repromptWindowClosed()
         MaReader.stop()
         if (!typed) MaReResult.closedWithoutInsert()
         DictateController.recoverAfterPopup()
@@ -712,8 +741,10 @@ private fun VersionCard(
 @Composable
 internal fun MaStyleBadge(modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    val pv = MaStyleBox.shownProvider(context)
+    // While he reprompts (13.12.2026) the badge says STYLE off and a tap does nothing: his choice comes back on close.
+    val pv = MaStyleBox.badgeProvider(context)
     val on = pv != MaStyleBox.OFF
+    val paused = MaStyleBox.reprompting
     Text(
         // As short as the old "✓ STYLE": the slot under the clock is narrow and "✓ STYLE Groq" was cut to "✓ STYL" on the
         // Pixel (28.11.2026). The gold ring says styling is on, the word says who writes it; muted STYLE = off.
@@ -726,6 +757,6 @@ internal fun MaStyleBadge(modifier: Modifier = Modifier) {
         color = if (on) MaHost.Gold else MaHost.Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false,
         modifier = modifier.clip(RoundedCornerShape(6.dp))
             .border(1.dp, if (on) MaHost.Gold else MaHost.Muted.copy(alpha = 0.5f), RoundedCornerShape(6.dp))
-            .clickable { MaStyleBox.setProvider(context, MaStyleBox.nextProvider(pv)) }.padding(horizontal = 5.dp, vertical = 1.dp),
+            .clickable(enabled = !paused) { MaStyleBox.setProvider(context, MaStyleBox.nextProvider(pv)) }.padding(horizontal = 5.dp, vertical = 1.dp),
     )
 }

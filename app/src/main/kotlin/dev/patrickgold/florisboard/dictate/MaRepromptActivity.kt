@@ -62,6 +62,7 @@ class MaRepromptActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        MaStyleBox.repromptWindowOpened()   // reprompting: no styling of what he dictates here (13.12.2026)
         val recent = MaReprompt.recent()
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
@@ -147,6 +148,7 @@ class MaRepromptActivity : ComponentActivity() {
     override fun onDestroy() {
         // Closed with Back, or swiped away: nothing is rewritten.
         if (!submitted) MaReprompt.cancel()
+        MaStyleBox.repromptWindowClosed()
         super.onDestroy()
     }
 }

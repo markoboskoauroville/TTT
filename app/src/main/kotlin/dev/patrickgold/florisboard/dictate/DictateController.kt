@@ -2461,6 +2461,11 @@ object DictateController {
             // message is finished: it skips the formatting and auto-apply passes. And it runs on
             // single-call audio too, which used to skip it.
             val translated = if (translateRecording) translateToCroatian(rawText) else null
+            // REPROMPTING = NO STYLING (Marko, 13.12.2026: "no styling inside styling"): what he dictates while a reprompt
+            // window is open (the style box, MaRepromptActivity) is an instruction. No AI pass styles it: no phone style,
+            // no spell check, no auto-format, no auto-apply prompts. The local fixes still run. His switches stay as they are.
+            val reprompting = MaStyleBox.repromptingNow()
+            if (reprompting) MaLog.add("box", "reprompting: transcription not styled (${rawText.length} chars)")
             val checked = when {
                 translated != null -> translated
                 !alreadyFormatted -> {
@@ -2474,13 +2479,13 @@ object DictateController {
                             MaCroatianFix.looksCroatian(appContext, latin)
                         ) MaCroatianFix.apply(appContext, latin) else latin
                     }
-                    if (!prefs.dictate.maAiCorrectDictation.get()) local
+                    if (!prefs.dictate.maAiCorrectDictation.get() || reprompting) local
                     else phoneStyle(local) ?: croatianSpellcheck(appContext, local)
                 }
                 else -> rawText
             }
             spellchecked = checked
-            val processed = if (alreadyFormatted || translated != null) checked else if (!prefs.dictate.maAiCorrectDictation.get()) checked else postProcessTranscript(appContext, checked)
+            val processed = if (reprompting) checked else if (alreadyFormatted || translated != null) checked else if (!prefs.dictate.maAiCorrectDictation.get()) checked else postProcessTranscript(appContext, checked)
             applyPendingPrompts(appContext, processed)
         }
         // Paragraph splitting (issue #225): break a long *pure* transcript into paragraphs at sentence
@@ -3218,7 +3223,7 @@ object DictateController {
         // button type and then it's typed inside the application wherever the cursor was"). With the Style badge on, a
         // keyboard dictation is not typed here: MaStyleBox shows it and its Type key puts the chosen text in this field.
         // Never from inside the box itself (a dictation there goes into the box's own field), nor with a pending press.
-        if (outputTarget == OutputTarget.IME && pendingPress == null && !MaStyleBox.visible && MaStyleBox.on(context)) {
+        if (outputTarget == OutputTarget.IME && pendingPress == null && !MaStyleBox.visible && MaStyleBox.on(context) && !MaStyleBox.repromptingNow()) {
             val info = editor(context).activeInfo
             if (info.packageName != null && info.packageName != context.packageName) {
                 val askedAt = System.currentTimeMillis()
