@@ -65,7 +65,7 @@ fun MaAutoScreen() = FlorisScreen {
                         "haiku" -> "Anthropic, the fastest and cheapest."
                         else -> "Anthropic. The engine for style, reprompt and what the keyboard learns."
                     },
-                    onClick = { engine = e; dev.patrickgold.florisboard.dictate.MaReEngine.setEngine(e) },
+                    onClick = { engine = e; dev.patrickgold.florisboard.dictate.MaReEngine.setEngine(e); dev.patrickgold.florisboard.dictate.MaStyleBox.engineChanged(e) },
                 )
             }
             val nav = dev.patrickgold.florisboard.app.LocalNavController.current
@@ -74,6 +74,26 @@ fun MaAutoScreen() = FlorisScreen {
                 summary = "What the AI learned about your writing, the Groq key for it, and the Read screen switches (the former RE Magic page).",
                 onClick = { nav.navigate(dev.patrickgold.florisboard.app.Routes.Settings.MaRe) },
             )
+        }
+        // THE BADGE'S STEPS (Marko, 13.12.2026): "in settings, I can select multiple options and then I circle through
+        // options". Every ticked engine is one step of the STYLE badge after OFF; Opus is ticked by default.
+        var ticked by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(dev.patrickgold.florisboard.dictate.MaStyleBox.ticked(ctx)) }
+        PreferenceGroup(title = "Style badge steps") {
+            for (e in dev.patrickgold.florisboard.dictate.MaStyleBox.ENGINES) {
+                val isOn = e in ticked
+                Preference(
+                    title = (if (isOn) "\u2611 " else "\u2610 ") + dev.patrickgold.florisboard.dictate.MaReEngine.label(e),
+                    summary = if (isOn) "A tap on the STYLE badge goes through it: OFF, then " +
+                        ticked.joinToString(", ") { dev.patrickgold.florisboard.dictate.MaReEngine.label(it) } + ", then OFF again."
+                        else "Not a step of the STYLE badge. Tick it to add it.",
+                    onClick = {
+                        if (!dev.patrickgold.florisboard.dictate.MaStyleBox.setTicked(ctx, e, !isOn)) {
+                            android.widget.Toast.makeText(ctx, "At least one engine stays ticked.", android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                        ticked = dev.patrickgold.florisboard.dictate.MaStyleBox.ticked(ctx)
+                    },
+                )
+            }
         }
 
         Preference(

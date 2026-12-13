@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Test 1 for the matrix fixes of 28.11.2026: a dictation is never lost, never answered by another engine, and the styling
-switch is OFF / ANTHROPIC / GROQ in one place.
+switch is OFF plus the engines ticked in Settings (13.12.2026; was OFF / ANTHROPIC / GROQ).
 
     python3 scripts/test_dictation_never_lost.py
 """
@@ -35,6 +35,7 @@ box = code("dictate/MaStyleBox.kt")
 eng = code("dictate/MaReEngine.kt")
 dc = code("dictate/DictateController.kt")
 panel = code("dictate/ui/MaFeatureRow.kt")
+auto = code("app/settings/dictate/MaAutoScreen.kt")
 res = code("dictate/MaReResult.kt")
 
 # ---------------------------------------------------------------- never another engine
@@ -79,14 +80,23 @@ check("the box records that it opened", "MaStyleBox.openedAt = System.currentTim
 check("a box that never opened types the words", "MaStyleBox.openedAt < askedAt" in dc and "sink(context).commitText(typed)" in dc,
       "a refused window swallows the dictation")
 
-# ---------------------------------------------------------------- STYLING: OFF / ANTHROPIC / GROQ
+# ---------------------------------------------------------------- STYLING STEPS (13.12.2026)
+# Marko: "I don't want three options ... in settings, I can select multiple options and then I circle through options ...
+# by default, there is opus selected and no styling." Was OFF / ANTHROPIC / GROQ (28.11.2026); replaced at his request.
 for v in ('const val OFF = "off"', 'const val ANTHROPIC = "anthropic"', 'const val GROQ = "groq"'):
-    check("provider " + v, v in box, "missing")
-check("the badge cycles the three", "MaStyleBox.setProvider(context, MaStyleBox.nextProvider(pv))" in box, "a tap does not switch")
-check("the badge names the provider, short enough not to be cut", 'MaStyleBox.GROQ -> "Groq"' in box and "else -> MaStyleBox.modelLabel(context, MaStyleBox.ANTHROPIC)" in box and "fontSize = 10.sp" in box,
+    check("old provider name still read " + v, v in box, "missing")
+check("the steps are OFF then every ticked engine", "fun steps(c: Context): List<String> = listOf(OFF) + ticked(c)" in box, "fixed steps")
+check("Opus is the default tick and styling starts off", 'getString("steps", MaReEngine.OPUS)' in box
+      and 'linkedSetOf(MaReEngine.OPUS)' in box and 'p(c).getBoolean("on", false)' in box, "wrong default")
+check("an install from before keeps its badge on and its engine among the steps",
+      'val wasOn = !fresh && sp.getBoolean("on", true)' in box and "if (wasOn) add(MaReEngine.engine())" in box, "the update switched him")
+check("the last engine cannot be unticked", "else if (now.size > 1) now.remove(e) else return false" in box, "OFF alone is no switch")
+check("the badge cycles the steps", "MaStyleBox.setProvider(context, MaStyleBox.nextProvider(context, pv))" in box, "a tap does not switch")
+check("the badge names the engine in force, short enough not to be cut", "else -> MaReEngine.label(pv)" in box and "fontSize = 10.sp" in box,
       "the status line does not say which styling is on")
-check("the H/E panel has the STYLE row", '"STYLE"' in panel and "MaStyleBox.setProvider(context, pv)" in panel
-      and '"ANTHROPIC"' in panel and '"GROQ"' in panel, "no switch where he chooses engines")
+check("the H/E panel has the STYLE row with the same steps", '"STYLE"' in panel and "MaStyleBox.setProvider(context, pv)" in panel
+      and "MaStyleBox.steps(context)" in panel, "no switch where he chooses engines")
+check("Settings ticks the steps", "MaStyleBox.setTicked(ctx, e, !isOn)" in auto and '"Style badge steps"' in auto, "no place to choose the steps")
 check("the panel counts the STYLE row", "val rows = ids.size + 2 + mics.size" in panel, "rows overflow the panel")
 check("Groq chosen never answers with Sonnet", re.search(r"if \(MaReEngine\.isQwen\(\)\) \{\s*return MaReEngine\.groqAsk", dc) is not None,
       "Groq without an RE key fell through to Anthropic")

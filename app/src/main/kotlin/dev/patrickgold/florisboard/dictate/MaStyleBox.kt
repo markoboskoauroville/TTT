@@ -118,46 +118,103 @@ object MaStyleBox {
 
     private fun p(c: Context) = c.applicationContext.getSharedPreferences("ma_style_box", Context.MODE_PRIVATE)
 
-    /** The Style badge: on by default. */
-    fun on(c: Context) = p(c).getBoolean("on", true)
+    /** The Style badge: on or off. Read through [migrate], so an install from before the steps keeps what it had. */
+    fun on(c: Context): Boolean { migrate(c); return p(c).getBoolean("on", false) }
     fun setOn(c: Context, v: Boolean) { p(c).edit().putBoolean("on", v).apply(); badge = v; shown = provider(c) }
     var badge by mutableStateOf<Boolean?>(null)
     fun badgeOn(c: Context): Boolean = badge ?: on(c).also { badge = it }
 
-    // ---- STYLING: OFF / ANTHROPIC / GROQ (Marko, 28.11.2026: "for styling must be simple way to switch between API from
-    // Anthropic or API from Groq"). One switch made of the two settings that already exist: the Style badge (on/off) and the
-    // AI engine (MaReEngine: Sonnet / Opus / Haiku = Anthropic, Groq = Qwen on Groq). Shown on the recorder badge and in the
-    // H/E long-press panel; a tap on the badge goes OFF -> ANTHROPIC -> GROQ -> OFF.
+    // ---- STYLING STEPS (Marko, 13.12.2026): "I don't want three options ... in settings, I can select multiple options and
+    // then I circle through options ... how much option I selected, that much steps I have ... by default, there is opus
+    // selected and no styling, of course. But I can select Groq, I can select Haiku, whatever number of options."
+    // The engines he ticks in Settings > Auto correction and AI are the badge's steps: a tap goes OFF -> each ticked engine
+    // in order -> OFF, so the badge has (ticked + 1) steps. Default: Opus ticked, styling off. A step is the AI engine
+    // (MaReEngine: opus, sonnet, haiku, qwen = Groq); the model id behind each family is MaReEngine's. Was (28.11.2026):
+    // three fixed steps OFF -> ANTHROPIC -> GROQ.
     const val OFF = "off"
     const val ANTHROPIC = "anthropic"
     const val GROQ = "groq"
 
-    fun provider(c: Context): String = if (!on(c)) OFF else if (MaReEngine.isQwen()) GROQ else ANTHROPIC
+    /** Every engine that can be a step, in the order the badge goes through them. */
+    val ENGINES = listOf(MaReEngine.OPUS, MaReEngine.SONNET, MaReEngine.HAIKU, MaReEngine.QWEN)
+
+    /**
+     * Once per install, before the first read (13.12.2026). A fresh install: Opus ticked, styling off. An install from before:
+     * the badge stays as it was (on stays on, with the engine in force), and the ticked engines are Opus plus that engine,
+     * so what was in force is still one of the steps (ANTHROPIC with Sonnet = Opus and Sonnet ticked; GROQ = Opus and Groq).
+     */
+    @Volatile private var migrated = false
+    private fun migrate(c: Context) {
+        if (migrated) return
+        val sp = p(c)
+        if (!sp.contains("steps")) {
+            val pi = runCatching { c.packageManager.getPackageInfo(c.packageName, 0) }.getOrNull()
+            val fresh = pi == null || pi.firstInstallTime == pi.lastUpdateTime
+            val wasOn = !fresh && sp.getBoolean("on", true)     // before the steps, "on" defaulted to true
+            val ticked = linkedSetOf(MaReEngine.OPUS).apply { if (wasOn) add(MaReEngine.engine()) }
+            sp.edit().putBoolean("on", wasOn).putString("steps", ENGINES.filter { it in ticked }.joinToString(",")).apply()
+            MaLog.add("box", "style steps: ${if (fresh) "fresh install" else "from before"}, on=$wasOn, ticked=$ticked")
+        }
+        migrated = true
+    }
+
+    /** The engines he ticked, in badge order; never empty (Opus when nothing is). */
+    fun ticked(c: Context): List<String> {
+        migrate(c)
+        val set = p(c).getString("steps", MaReEngine.OPUS).orEmpty().split(',').map { it.trim() }.toSet()
+        return ENGINES.filter { it in set }.ifEmpty { listOf(MaReEngine.OPUS) }
+    }
+
+    /** Ticks or unticks one engine; the last one cannot be unticked (OFF plus nothing would not be a switch). */
+    fun setTicked(c: Context, e: String, v: Boolean): Boolean {
+        val now = ticked(c).toMutableSet()
+        if (v) now.add(e) else if (now.size > 1) now.remove(e) else return false
+        p(c).edit().putString("steps", ENGINES.filter { it in now }.joinToString(",")).apply()
+        stepsVersion++
+        return true
+    }
+
+    /** Bumped when the ticked engines change, so the badge and the panel redraw. */
+    var stepsVersion by mutableStateOf(0)
+
+    /** The badge's steps: OFF, then every ticked engine. */
+    fun steps(c: Context): List<String> = listOf(OFF) + ticked(c)
+
+    /** The step in force: OFF, or the engine styling uses now. */
+    fun provider(c: Context): String = if (!on(c)) OFF else MaReEngine.engine()
 
     /** What the badge and the panel show; null until read once. */
     var shown by mutableStateOf<String?>(null)
     fun shownProvider(c: Context): String = shown ?: provider(c).also { shown = it }
 
+    /** Puts a step in force: OFF, or styling on with that engine. Old names: ANTHROPIC = Opus, GROQ = Groq. */
     fun setProvider(c: Context, v: String) {
-        when (v) {
-            OFF -> { p(c).edit().putBoolean("on", false).apply(); badge = false }
-            GROQ -> { p(c).edit().putBoolean("on", true).apply(); badge = true; MaReEngine.setEngine(MaReEngine.QWEN); engine = MaReEngine.QWEN }
-            else -> {
-                p(c).edit().putBoolean("on", true).apply(); badge = true
-                // Anthropic keeps the Anthropic model he chose (Sonnet by default, Opus or Haiku if picked in the box).
-                if (MaReEngine.isQwen()) { MaReEngine.setEngine(MaReEngine.SONNET); engine = MaReEngine.SONNET }
-            }
+        val e = when (v) { ANTHROPIC -> MaReEngine.OPUS; GROQ -> MaReEngine.QWEN; else -> v }
+        if (e == OFF) {
+            p(c).edit().putBoolean("on", false).apply(); badge = false
+        } else {
+            p(c).edit().putBoolean("on", true).apply(); badge = true
+            MaReEngine.setEngine(e); engine = e
         }
-        shown = v
+        shown = e
     }
 
-    fun nextProvider(v: String) = when (v) { OFF -> ANTHROPIC; ANTHROPIC -> GROQ; else -> OFF }
+    /** The AI engine was changed elsewhere (the box's model row, Settings): the badge shows it when styling is on. */
+    fun engineChanged(e: String) { if (shown != null && shown != OFF) shown = e }
 
-    /** The model each provider uses, said where he chooses it. */
+    /** The next step after [v]: the one after it among the steps; an engine in force that is not ticked goes to OFF. */
+    fun nextProvider(c: Context, v: String): String {
+        val s = steps(c)
+        val i = s.indexOf(v)
+        return if (i < 0) OFF else s[(i + 1) % s.size]
+    }
+
+    /** The name of a step: off, or the engine (Groq with its model). */
     fun modelLabel(c: Context, v: String = provider(c)): String = when (v) {
         OFF -> "off"
-        GROQ -> "Groq " + MaReEngine.qwenShort(c)
-        else -> MaReEngine.label(MaReEngine.engine().takeIf { it != MaReEngine.QWEN } ?: MaReEngine.SONNET)
+        MaReEngine.QWEN, GROQ -> "Groq " + MaReEngine.qwenShort(c)
+        ANTHROPIC -> MaReEngine.label(MaReEngine.OPUS)
+        else -> MaReEngine.label(v)
     }
 
     /** How long a Style request may take before the Original is shown instead (the dictation is never held hostage). */
@@ -420,7 +477,7 @@ object MaStyleBox {
 
     fun pickEngine(app: Context, e: String) {
         if (e == engine) return
-        MaReEngine.setEngine(e); engine = e
+        MaReEngine.setEngine(e); engine = e; engineChanged(e)
         // On Style, the other model writes it again; elsewhere the choice waits for the next request.
         if (tab == STYLE && !styling) { styled = ""; style(app) }
     }
@@ -750,13 +807,13 @@ internal fun MaStyleBadge(modifier: Modifier = Modifier) {
         // Pixel (28.11.2026). The gold ring says styling is on, the word says who writes it; muted STYLE = off.
         text = when (pv) {
             // No check mark: "✓ Sonnet" was still cut to "✓ Sonn" on the Pixel (build 713). The gold ring is the "on".
+            // The engine in force (13.12.2026: the steps are the engines he ticked): Opus, Sonnet, Haiku or Groq.
             MaStyleBox.OFF -> "STYLE"
-            MaStyleBox.GROQ -> "Groq"
-            else -> MaStyleBox.modelLabel(context, MaStyleBox.ANTHROPIC)
+            else -> MaReEngine.label(pv)
         },
         color = if (on) MaHost.Gold else MaHost.Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false,
         modifier = modifier.clip(RoundedCornerShape(6.dp))
             .border(1.dp, if (on) MaHost.Gold else MaHost.Muted.copy(alpha = 0.5f), RoundedCornerShape(6.dp))
-            .clickable(enabled = !paused) { MaStyleBox.setProvider(context, MaStyleBox.nextProvider(pv)) }.padding(horizontal = 5.dp, vertical = 1.dp),
+            .clickable(enabled = !paused) { MaStyleBox.setProvider(context, MaStyleBox.nextProvider(context, pv)) }.padding(horizontal = 5.dp, vertical = 1.dp),
     )
 }

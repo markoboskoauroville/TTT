@@ -2635,15 +2635,18 @@ private fun MaEngineMenu(lang: String, anchor: androidx.compose.ui.geometry.Rect
                 )
             }
             // STYLING (Marko, 28.11.2026: "for styling must be simple way to switch between API from Anthropic or API from
-            // Groq"): one row, three chips; the lit one is what the next dictation gets, the model is named under it.
+            // Groq"): one row of chips; the lit one is what the next dictation gets. Since 13.12.2026 the chips are OFF and the
+            // engines ticked in Settings (the badge's steps); the row scrolls sideways when all four are ticked.
             val stylePv = dev.patrickgold.florisboard.dictate.MaStyleBox.shownProvider(context)
-            Row(modifier = Modifier.fillMaxWidth().height(rowDp).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(modifier = Modifier.fillMaxWidth().height(rowDp)
+                    .horizontalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 10.dp),
+                verticalAlignment = Alignment.CenterVertically) {
                 Text(text = "STYLE", color = MaPanelSub, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                for ((pv, name) in listOf(
-                    dev.patrickgold.florisboard.dictate.MaStyleBox.OFF to "OFF",
-                    dev.patrickgold.florisboard.dictate.MaStyleBox.ANTHROPIC to "ANTHROPIC",
-                    dev.patrickgold.florisboard.dictate.MaStyleBox.GROQ to "GROQ",
-                )) {
+                // The same steps as the badge (13.12.2026): OFF and every engine ticked in Settings, nothing else.
+                @Suppress("UNUSED_VARIABLE") val stepsSeen = dev.patrickgold.florisboard.dictate.MaStyleBox.stepsVersion
+                for (pv in dev.patrickgold.florisboard.dictate.MaStyleBox.steps(context)) {
+                    val name = if (pv == dev.patrickgold.florisboard.dictate.MaStyleBox.OFF) "OFF"
+                        else dev.patrickgold.florisboard.dictate.MaReEngine.label(pv).uppercase()
                     val lit = pv == stylePv
                     Column(
                         modifier = Modifier
@@ -2659,9 +2662,8 @@ private fun MaEngineMenu(lang: String, anchor: androidx.compose.ui.geometry.Rect
                             text = name, color = if (lit) red else MaPanelInk, fontSize = 13.sp,
                             fontWeight = if (lit) FontWeight.Bold else FontWeight.Normal, maxLines = 1, softWrap = false,
                         )
-                        if (pv != dev.patrickgold.florisboard.dictate.MaStyleBox.OFF) Text(
-                            text = if (pv == dev.patrickgold.florisboard.dictate.MaStyleBox.GROQ) dev.patrickgold.florisboard.dictate.MaReEngine.qwenShort(context)
-                                else dev.patrickgold.florisboard.dictate.MaStyleBox.modelLabel(context, pv),
+                        if (pv == dev.patrickgold.florisboard.dictate.MaReEngine.QWEN) Text(
+                            text = dev.patrickgold.florisboard.dictate.MaReEngine.qwenShort(context),
                             color = MaPanelSub, fontSize = 10.sp, maxLines = 1, softWrap = false,
                         )
                     }
