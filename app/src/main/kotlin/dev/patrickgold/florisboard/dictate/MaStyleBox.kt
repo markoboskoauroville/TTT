@@ -56,7 +56,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -65,6 +64,21 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.patrickgold.florisboard.dictate.ui.MaHost
 import dev.patrickgold.florisboard.dictate.ui.MaHostKey
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import dev.patrickgold.florisboard.dictate.ui.MaTypeArrowIcon
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -84,6 +98,8 @@ import kotlinx.coroutines.withContext
  *   this box opens with it. Off = the dictation is typed straight into the app, as before.
  * - **Tabs**: Original (what was transcribed, with his corrections) · Style (the same in his writing style, written by the
  *   chosen model at once) · Reprompt (an empty box for an instruction) · New message (what the model wrote from it).
+ *   Since 13.12.2026 the box is a THREAD (StyleBoxScreen): every version stays on screen, top to bottom, each with its
+ *   own T-arrow Type key; the tabs jump to their card; the box may take the whole screen.
  *   Original, Style and New message can be edited by hand before typing.
  * - **Type** puts the text of the tab in front into the app he came from, at the cursor (MaReResult, never sent).
  * - **Model row**, like a chat app's model picker: Sonnet (default), Opus, Haiku, Groq. Groq is also the backup when the
@@ -152,7 +168,6 @@ object MaStyleBox {
 
     var original by mutableStateOf("")
     var styled by mutableStateOf("")
-    var newMessage by mutableStateOf("")
     var tab by mutableStateOf(ORIGINAL)
     var styling by mutableStateOf(false)
     var writing by mutableStateOf(false)
@@ -163,6 +178,56 @@ object MaStyleBox {
     private var replace = false
     private var asked = ""
     @Volatile private var appCtx: Context? = null
+
+    // ---- THE THREAD (Marko, 13.12.2026): "I always see the previous message ... it's like a chat interface, vertically
+    // from the top to the bottom. Original, first step, and then when I reprompt, third step. I already see all three
+    // messages, and I can send any one of them." Original and Style stay at the top; every Reprompt answer is added below
+    // and none is replaced. It lives in this object, not in the window (rule 26): closing the box never loses a version,
+    // and the RE key on a field that holds one of them opens the same thread again.
+
+    /** One answer to an instruction: what he asked, who wrote it, the text (he can still edit it by hand). */
+    class Step(val asked: String, val by: String, text: String) { var text by mutableStateOf(text) }
+
+    /** Every Reprompt answer, oldest first. */
+    val replies = mutableStateListOf<Step>()
+
+    /** The reply the New message tab and Type point at; -1 = the newest. */
+    var pick by mutableStateOf(-1)
+    fun picked(): Step? = replies.getOrNull(pick) ?: replies.lastOrNull()
+
+    /** Who wrote the Style version (shown on its card). */
+    var styledBy by mutableStateOf("")
+
+    /** The Reprompt box's text, kept when the box closes; given back when an instruction got no answer. */
+    var instruction by mutableStateOf("")
+
+    /** The instruction being answered now (shown in the thread under the last version while the model writes). */
+    var asking by mutableStateOf("")
+
+    /** The newest version written after an instruction (empty before the first Reprompt): the changed version a reprompt sends. */
+    var newMessage: String
+        get() = replies.lastOrNull()?.text.orEmpty()
+        set(v) { replies.lastOrNull()?.text = v }
+
+    /** A new message starts a new thread; work still running for the old one is ignored when it answers. */
+    private var gen = 0
+
+    private fun newThread(text: String) {
+        gen++
+        original = text; styled = ""; styledBy = ""; status = ""; asked = ""; asking = ""; instruction = ""
+        replies.clear(); pick = -1
+        styling = false; writing = false
+    }
+
+    /** The Style card is in the thread when there is a styled text or it is being written. */
+    fun hasStyle(): Boolean = styled.isNotBlank() || styling
+
+    /** The card names (13.12.2026): Original, Style 1, Reprompt 2, Reprompt 3 ... (Reprompt 1 when there is no Style). */
+    fun replyName(i: Int): String = "Reprompt ${i + 1 + (if (hasStyle()) 1 else 0)}"
+
+    /** What a card says about its writer: the model, and when Groq stood in for Anthropic, that too. */
+    private fun writer(who: String): String =
+        if (engine != MaReEngine.QWEN && MaReEngine.lastAnswered.startsWith("groq:")) "Groq (backup)" else who
 
     private fun open(context: Context) {
         engine = MaReEngine.engine()
@@ -185,19 +250,36 @@ object MaStyleBox {
     fun openAfterDictation(context: Context, text: String, p: String?, f: Int) {
         target(context, p, f, null)
         replace = false
-        original = text.trim(); styled = ""; newMessage = ""; status = ""; asked = ""
+        newThread(text.trim())
         tab = STYLE
         open(context)
         style(context.applicationContext)
     }
 
-    /** The RE key: the field's text as Original (Type then replaces it), the box on Reprompt. */
+    /**
+     * The RE key: the field's text as Original (Type then replaces it), the box on Reprompt. When the field holds one of
+     * the versions of the thread already here (he typed it from the box and came back), the same thread opens again,
+     * every version still in it (13.12.2026).
+     */
     fun openFromKey(context: Context, p: String?, f: Int, fieldText: String?) {
+        val ft = fieldText?.trim().orEmpty()
+        val sameThread = ft.isNotEmpty() && p != null && p == pkg && original.isNotBlank() &&
+            (ft == original.trim() || ft == styled.trim() || replies.any { it.text.trim() == ft })
         target(context, p, f, fieldText)
-        original = fieldText?.trim().orEmpty(); styled = ""; newMessage = ""; status = ""; asked = ""
-        replace = original.isNotEmpty()
+        if (!sameThread) newThread(ft)
+        replace = ft.isNotEmpty()
         tab = REPROMPT
         open(context)
+    }
+
+    /** adb (dev.ttt.remote.BOX state): the thread as the screen shows it, card by card. Text only, never a key. */
+    fun threadJson(): org.json.JSONObject {
+        val cards = org.json.JSONArray()
+        cards.put(org.json.JSONObject().put("name", "Original").put("text", original))
+        if (hasStyle()) cards.put(org.json.JSONObject().put("name", "Style 1").put("by", styledBy).put("text", styled))
+        replies.forEachIndexed { i, s -> cards.put(org.json.JSONObject().put("name", replyName(i)).put("asked", s.asked).put("by", s.by).put("text", s.text)) }
+        return org.json.JSONObject().put("visible", visible).put("tab", tab).put("styling", styling).put("writing", writing)
+            .put("status", status).put("cards", cards)
     }
 
     private fun ctx() = MaReChat.Ctx(pkg, MaReChat.person, null, field = null)
@@ -219,6 +301,7 @@ object MaStyleBox {
         if (text.isBlank() || styling) return
         styling = true; status = ""
         val who = MaReEngine.label(engine)
+        val g = gen
         MaReChat.scope.launch {
             val r = runCatching {
                 kotlinx.coroutines.withTimeout(STYLE_TIMEOUT_MS) {
@@ -226,9 +309,10 @@ object MaStyleBox {
                 }
             }
             withContext(Dispatchers.Main) {
+                if (g != gen) return@withContext            // a newer message took the box meanwhile
                 styling = false
                 r.onSuccess {
-                    if (it.isBlank()) { failed(who, "empty answer") } else { styled = it; status = backupNote() }
+                    if (it.isBlank()) { failed(who, "empty answer") } else { styled = it; styledBy = writer(who); status = backupNote() }
                 }.onFailure { e ->
                     if (e is kotlinx.coroutines.TimeoutCancellationException) failed(who, "no answer in ${STYLE_TIMEOUT_MS / 1000} s")
                     else if (e !is CancellationException) failed(who, (e.message ?: e.javaClass.simpleName).take(80))
@@ -274,20 +358,34 @@ object MaStyleBox {
         return out
     }
 
-    /** Reprompt: his instruction, about the text in the box when there is one; the answer lands on New message. */
+    /** Reprompt: his instruction, worked from the source (rule 32). The answer is ADDED to the thread as the next version
+     *  (13.12.2026), every earlier one stays where it is, and the New message tab points at it. */
     fun reprompt(app: Context, instruction: String) {
         val t = instruction.trim()
         if (t.isEmpty() || writing) return
-        asked = t
+        asked = t; asking = t
         writing = true; status = ""
         val msgs = repromptMsgs(original, styled, newMessage, t)
-        MaReHabits.note("reprompt in the box", "${t.length} chars")
+        val who = MaReEngine.label(engine)
+        val g = gen
+        MaReHabits.note("reprompt in the box", "${t.length} chars, version ${replies.size + 1}")
         MaReChat.scope.launch {
             val r = runCatching { ask(app, msgs) }
             withContext(Dispatchers.Main) {
-                writing = false
-                r.onSuccess { newMessage = it; status = ""; tab = NEW }.onFailure { e ->
-                    if (e !is CancellationException) status = "No answer: " + (e.message ?: e.javaClass.simpleName).take(100)
+                if (g != gen) return@withContext            // a newer message took the box meanwhile
+                writing = false; asking = ""
+                r.onSuccess {
+                    if (it.isBlank()) {
+                        if (this@MaStyleBox.instruction.isBlank()) this@MaStyleBox.instruction = t
+                        status = "No answer: empty. Your instruction is back in the box."
+                    } else {
+                        replies.add(Step(t, writer(who), it)); pick = -1; status = backupNote(); tab = NEW
+                    }
+                }.onFailure { e ->
+                    if (e !is CancellationException) {
+                        if (this@MaStyleBox.instruction.isBlank()) this@MaStyleBox.instruction = t
+                        status = "No answer: " + (e.message ?: e.javaClass.simpleName).take(100)
+                    }
                 }
             }
         }
@@ -301,10 +399,10 @@ object MaStyleBox {
     }
 
     /** Type: the text goes into the field he came from, at the cursor (or over the message RE was opened on). */
-    fun type(text: String): Boolean {
+    fun type(text: String, which: String = listOf("Original", "Style", "Reprompt", "New message")[tab]): Boolean {
         val t = text.trim()
         if (t.isEmpty() || pkg == null) return false
-        MaReHabits.note("typed from the box", listOf("Original", "Style", "Reprompt", "New message")[tab] + ", ${t.length} chars")
+        MaReHabits.note("typed from the box", "$which, ${t.length} chars")
         MaReResult.acceptFor(t, pkg, fieldId, words = asked, replace = replace)
         deliverSoon(t)
         return true
@@ -349,7 +447,7 @@ class MaStyleBoxActivity : ComponentActivity() {
         MaStyleBox.openedAt = System.currentTimeMillis()
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(background = MaHost.Bg, surface = MaHost.Bg)) {
-                StyleBoxScreen(onType = { text -> if (MaStyleBox.type(text)) { typed = true; finish() } }, onClose = { finish() })
+                StyleBoxScreen(onType = { text, which -> if (MaStyleBox.type(text, which)) { typed = true; finish() } }, onClose = { finish() })
             }
         }
     }
@@ -363,28 +461,67 @@ class MaStyleBoxActivity : ComponentActivity() {
     }
 }
 
+/** One row of the thread, top to bottom. */
+private sealed class ThreadRow {
+    object Original : ThreadRow()
+    object Style : ThreadRow()
+    class Asked(val text: String) : ThreadRow()
+    class Reply(val i: Int) : ThreadRow()
+    object Writing : ThreadRow()
+}
+
+/**
+ * THE BOX AS A THREAD (Marko, 13.12.2026): "I want that this application open, even if it can take the full screen of a
+ * phone. For each step, it's like a chat interface, vertically from the top to the bottom ... make an icon at each of
+ * these windows ... a T, which means type, and the arrow, so I can type any of them. I can go back and forth with text."
+ *
+ * Top: the four tab keys of 23.11.2026, now keys that jump to their card (Reprompt goes to the instruction box). Middle:
+ * the thread, growing up to the whole screen and scrolling: Original (his balloon, right), Style 1 and every Reprompt
+ * answer (left), each instruction as his small balloon above its answer, the newest at the bottom and scrolled into view.
+ * Every card: its name and writer, its text (editable by hand), and under it the T-arrow key that types exactly that
+ * version into the app. A tap on a card chooses it (green ring) for the Type, Copy keys at the end. Bottom: the
+ * instruction box, the model row, the keys (Type / Send, Send Source, Copy, Close), as before.
+ */
 @Composable
-private fun StyleBoxScreen(onType: (String) -> Unit, onClose: () -> Unit) {
+private fun StyleBoxScreen(onType: (String, String) -> Unit, onClose: () -> Unit) {
     val context = LocalContext.current
     val app = context.applicationContext
     val b = MaStyleBox
-    var instruction by remember { mutableStateOf("") }
+    val list = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val askFocus = remember { FocusRequester() }
     BackHandler { onClose() }
 
     fun current(): String = when (b.tab) {
         MaStyleBox.ORIGINAL -> b.original
         MaStyleBox.STYLE -> b.styled
-        MaStyleBox.NEW -> b.newMessage
+        MaStyleBox.NEW -> b.picked()?.text.orEmpty()
         else -> ""
     }
+    fun currentName(): String = when (b.tab) {
+        MaStyleBox.ORIGINAL -> "Original"
+        MaStyleBox.STYLE -> "Style 1"
+        MaStyleBox.NEW -> b.replyName(if (b.pick in b.replies.indices) b.pick else b.replies.lastIndex)
+        else -> "Reprompt"
+    }
     fun send() {
-        val t = instruction
+        val t = b.instruction
         if (t.isBlank() || b.writing) return
-        instruction = ""
+        b.instruction = ""
         b.reprompt(app, t)
     }
 
-    val maxText = (LocalConfiguration.current.screenHeightDp * 0.36f).dp
+    val rows = buildList<ThreadRow> {
+        add(ThreadRow.Original)
+        if (b.hasStyle()) add(ThreadRow.Style)
+        b.replies.forEachIndexed { i, s -> add(ThreadRow.Asked(s.asked)); add(ThreadRow.Reply(i)) }
+        if (b.writing) { add(ThreadRow.Asked(b.asking)); add(ThreadRow.Writing) }
+    }
+    fun rowOfReply(i: Int) = (if (b.hasStyle()) 2 else 1) + 2 * i + 1
+    // The newest at the bottom, in view: when a version or an instruction is added, the thread follows it.
+    LaunchedEffect(rows.size) { if (rows.isNotEmpty()) list.animateScrollToItem(rows.lastIndex) }
+    fun jump(row: Int) { scope.launch { list.animateScrollToItem(row.coerceIn(0, (rows.size - 1).coerceAtLeast(0))) } }
+
     Box(modifier = Modifier.fillMaxSize().statusBarsPadding().imePadding()) {
         Box(modifier = Modifier.fillMaxSize().clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onClose() })
         Column(
@@ -394,62 +531,84 @@ private fun StyleBoxScreen(onType: (String) -> Unit, onClose: () -> Unit) {
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
                 .padding(top = 6.dp, start = 3.dp, end = 3.dp, bottom = 2.dp),
         ) {
-            // ---- the four tabs
+            // ---- the four tabs: each jumps to its card (Reprompt: the instruction box)
             Row(modifier = Modifier.fillMaxWidth()) {
                 for ((i, name) in listOf("Original", "Style", "Reprompt", "New message").withIndex()) {
                     val sel = b.tab == i
                     MaHostKey(
                         name, Modifier.weight(if (i == 3) 1.35f else 1f), ring = if (sel) MaHost.RingOn else null, lit = sel,
                         ink = if (sel) MaHost.Ink else MaHost.Muted, fontSize = 13, padH = 2,
-                    ) { b.tab = i }
+                    ) {
+                        b.tab = i
+                        when (i) {
+                            MaStyleBox.ORIGINAL -> jump(0)
+                            MaStyleBox.STYLE -> jump(1)
+                            MaStyleBox.REPROMPT -> runCatching { askFocus.requestFocus() }
+                            else -> { b.pick = -1; if (b.replies.isNotEmpty()) jump(rowOfReply(b.replies.lastIndex)) }
+                        }
+                    }
                 }
             }
-            // ---- the text of the tab
-            Box(
-                modifier = Modifier.fillMaxWidth().heightIn(min = 96.dp, max = maxText).padding(horizontal = 3.dp, vertical = 4.dp)
-                    .clip(MaHost.KeyShape).background(MaHost.Key)
-                    .border(1.5.dp, if (b.tab == MaStyleBox.REPROMPT) MaHost.RingSwitch else MaHost.Key, MaHost.KeyShape)
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
+            // ---- the thread, top to bottom; as tall as the screen allows, then it scrolls
+            LazyColumn(
+                state = list,
+                modifier = Modifier.fillMaxWidth().weight(1f, fill = false).padding(horizontal = 3.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                when (b.tab) {
-                    MaStyleBox.REPROMPT -> {
-                        if (instruction.isEmpty()) Text(
-                            if (b.writing) "Writing the new message…" else "What should the new message say, or what should change?",
-                            color = MaHost.Muted, fontSize = 17.sp,
+                itemsIndexed(rows) { _, row ->
+                    when (row) {
+                        ThreadRow.Original -> VersionCard(
+                            name = "Original", by = "", text = b.original, mine = true,
+                            chosen = b.tab == MaStyleBox.ORIGINAL, empty = "Nothing was dictated.",
+                            onChoose = { b.tab = MaStyleBox.ORIGINAL }, onEdit = { b.original = it },
+                            onTypeIt = { onType(b.original, "Original") },
                         )
-                        BasicTextField(
-                            value = instruction, onValueChange = { instruction = it },
-                            textStyle = TextStyle(color = MaHost.Ink, fontSize = 17.sp), cursorBrush = SolidColor(MaHost.Gold),
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                            keyboardActions = KeyboardActions(onSend = { send() }),
-                            modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                        ThreadRow.Style -> VersionCard(
+                            name = "Style 1", by = if (b.styling) MaReEngine.label(b.engine) else b.styledBy, text = b.styled, mine = false,
+                            chosen = b.tab == MaStyleBox.STYLE,
+                            empty = if (b.styling) MaReEngine.label(b.engine) + " is writing…" else "No styled text yet.",
+                            onChoose = { b.tab = MaStyleBox.STYLE }, onEdit = { b.styled = it },
+                            onTypeIt = { onType(b.styled, "Style 1") },
                         )
-                    }
-                    else -> {
-                        val text = current()
-                        val waiting = (b.tab == MaStyleBox.STYLE && b.styling) || (b.tab == MaStyleBox.NEW && b.writing)
-                        if (text.isEmpty()) Text(
-                            when {
-                                waiting -> MaReEngine.label(b.engine) + " is writing…"
-                                b.tab == MaStyleBox.NEW -> "Nothing yet. Give an instruction on Reprompt."
-                                b.tab == MaStyleBox.STYLE -> "No styled text yet."
-                                else -> "Nothing was dictated."
-                            },
-                            color = MaHost.Muted, fontSize = 17.sp,
-                        )
-                        BasicTextField(
-                            value = text,
-                            onValueChange = {
-                                when (b.tab) { MaStyleBox.ORIGINAL -> b.original = it; MaStyleBox.STYLE -> b.styled = it; else -> b.newMessage = it }
-                            },
-                            textStyle = TextStyle(color = if (b.tab == MaStyleBox.ORIGINAL) MaHost.Ink else MaHost.Gold, fontSize = 17.sp),
-                            cursorBrush = SolidColor(MaHost.Gold),
-                            modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                        is ThreadRow.Asked -> AskedBalloon(row.text)
+                        is ThreadRow.Reply -> {
+                            val s = b.replies.getOrNull(row.i)
+                            if (s != null) VersionCard(
+                                name = b.replyName(row.i), by = s.by, text = s.text, mine = false,
+                                chosen = b.tab == MaStyleBox.NEW && b.picked() === s, empty = "Empty answer.",
+                                onChoose = { b.tab = MaStyleBox.NEW; b.pick = row.i }, onEdit = { s.text = it },
+                                onTypeIt = { onType(s.text, b.replyName(row.i)) },
+                            )
+                        }
+                        ThreadRow.Writing -> VersionCard(
+                            name = b.replyName(b.replies.size), by = MaReEngine.label(b.engine), text = "", mine = false, chosen = false,
+                            empty = MaReEngine.label(b.engine) + " is writing…", onChoose = {}, onEdit = {}, onTypeIt = {}, editable = false,
                         )
                     }
                 }
             }
             if (b.status.isNotBlank()) Text(b.status, color = MaHost.Muted, fontSize = 13.sp, maxLines = 2, modifier = Modifier.padding(horizontal = 12.dp))
+            // ---- the instruction box (Reprompt): always at the bottom of the thread, like a chat's entry box
+            Box(
+                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp, max = 150.dp).padding(horizontal = 3.dp, vertical = 4.dp)
+                    .clip(MaHost.KeyShape).background(MaHost.Key)
+                    .border(1.5.dp, if (b.tab == MaStyleBox.REPROMPT) MaHost.RingSwitch else MaHost.Key, MaHost.KeyShape)
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+            ) {
+                if (b.instruction.isEmpty()) Text(
+                    if (b.writing) "Writing the new message…" else "Reprompt: what should the new message say, or what should change?",
+                    color = MaHost.Muted, fontSize = 17.sp,
+                )
+                BasicTextField(
+                    value = b.instruction, onValueChange = { b.instruction = it },
+                    textStyle = TextStyle(color = MaHost.Ink, fontSize = 17.sp), cursorBrush = SolidColor(MaHost.Gold),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                    keyboardActions = KeyboardActions(onSend = { send() }),
+                    modifier = Modifier.fillMaxWidth().focusRequester(askFocus)
+                        .onFocusChanged { if (it.isFocused) b.tab = MaStyleBox.REPROMPT }
+                        .verticalScroll(rememberScrollState()),
+                )
+            }
             // ---- the model row, as in a chat app: one is lit, a tap changes it
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 for (e in listOf(MaReEngine.SONNET, MaReEngine.OPUS, MaReEngine.HAIKU, MaReEngine.QWEN)) {
@@ -465,20 +624,20 @@ private fun StyleBoxScreen(onType: (String) -> Unit, onClose: () -> Unit) {
                 if (b.tab == MaStyleBox.REPROMPT) {
                     MaHostKey(
                         "Send", Modifier.weight(2.2f), icon = Icons.AutoMirrored.Filled.Send, ink = MaHost.Gold, ring = MaHost.RingOn,
-                        enabled = instruction.isNotBlank() && !b.writing, fontSize = 15,
+                        enabled = b.instruction.isNotBlank() && !b.writing, fontSize = 15,
                     ) { send() }
                 } else {
                     MaHostKey(
                         "Type", Modifier.weight(2.2f), icon = Icons.Default.Check, ring = MaHost.RingOn,
                         enabled = current().isNotBlank(), fontSize = 15,
-                    ) { onType(current()) }
+                    ) { onType(current(), currentName()) }
                 }
                 // Send Source (Marko, 12.12.2026: "When this UI open and I don't like what it's there, I can just press a
                 // button Send Source"): his own words go into the app from any tab, whatever Style or a reprompt wrote.
                 if (b.tab != MaStyleBox.ORIGINAL) {
                     MaHostKey("Send Source", Modifier.weight(1.7f), enabled = b.original.isNotBlank(), fontSize = 12) {
                         b.tab = MaStyleBox.ORIGINAL
-                        onType(b.original)
+                        onType(b.original, "Original (Send Source)")
                     }
                 }
                 MaHostKey(null, Modifier.weight(0.8f), icon = Icons.Default.ContentCopy, enabled = current().isNotBlank()) {
@@ -488,6 +647,58 @@ private fun StyleBoxScreen(onType: (String) -> Unit, onClose: () -> Unit) {
                 }
                 MaHostKey(null, Modifier.weight(0.8f), icon = Icons.Default.Close) { onClose() }
             }
+        }
+    }
+}
+
+/** His instruction in the thread: his small balloon on the right, above the answer it asked for. */
+@Composable
+private fun AskedBalloon(text: String) {
+    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+        Text(
+            text, color = MaHost.Sand, fontSize = 15.sp,
+            modifier = Modifier.fillMaxWidth(0.8f).wrapContentWidth(Alignment.End)
+                .clip(RoundedCornerShape(18.dp, 18.dp, 4.dp, 18.dp)).background(MaHost.Mine)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+        )
+    }
+}
+
+/**
+ * One version in the thread: name and writer on top (the name in gold, a number is gold in the host look), the text
+ * (his on the right in his balloon, the model's on the left on a key face, in gold as drafts are), and under it the
+ * T-arrow key that types this version. A tap on the card chooses it (green ring).
+ */
+@Composable
+private fun VersionCard(
+    name: String, by: String, text: String, mine: Boolean, chosen: Boolean, empty: String,
+    onChoose: () -> Unit, onEdit: (String) -> Unit, onTypeIt: () -> Unit, editable: Boolean = true,
+) {
+    val shape = if (mine) RoundedCornerShape(18.dp, 18.dp, 4.dp, 18.dp) else RoundedCornerShape(18.dp, 18.dp, 18.dp, 4.dp)
+    Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
+        Column(
+            modifier = Modifier.fillMaxWidth(0.94f).clip(shape).background(if (mine) MaHost.Mine else MaHost.Key)
+                .border(1.5.dp, if (chosen) MaHost.RingOn else if (mine) MaHost.Mine else MaHost.Key, shape)
+                .clickable(onClick = onChoose).padding(horizontal = 14.dp, vertical = 10.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(name, color = MaHost.Gold, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                if (by.isNotBlank()) Text("  ·  $by", color = MaHost.Muted, fontSize = 13.sp, maxLines = 1)
+            }
+            Box(modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
+                if (text.isEmpty()) Text(empty, color = MaHost.Muted, fontSize = 17.sp)
+                BasicTextField(
+                    value = text, onValueChange = onEdit, readOnly = !editable,
+                    textStyle = TextStyle(color = if (mine) MaHost.Ink else MaHost.Gold, fontSize = 17.sp),
+                    cursorBrush = SolidColor(MaHost.Gold),
+                    modifier = Modifier.fillMaxWidth().onFocusChanged { if (it.isFocused) onChoose() },
+                )
+            }
+        }
+        if (text.isNotBlank()) {
+            MaHostKey(
+                null, Modifier.width(76.dp).semantics { contentDescription = "Type $name" }, icon = MaTypeArrowIcon, ring = MaHost.RingOn, ink = MaHost.Ink,
+            ) { onTypeIt() }
         }
     }
 }

@@ -35,7 +35,7 @@ check("the changed version is named as changed", "CHANGED_PREFIX + changed" in b
 check("a changed version equal to the source is not sent twice", "changed != source" in body)
 check("the instruction comes last", body.rstrip().endswith("return out\n    }") and "out.add(MaReChat.Msg(true, instruction))" in body)
 check("the model is told it is not the source", "NOT the source" in t and "Work from the" in t)
-check("Send Source key types Original from any other tab", 'MaHostKey("Send Source"' in t and "onType(b.original)" in t)
+check("Send Source key types Original from any other tab", 'MaHostKey("Send Source"' in t and "onType(b.original, \"Original (Send Source)\")" in t)
 order = [body.index("FIELD_PREFIX + source"), body.index("CHANGED_PREFIX + changed"), body.index("Msg(true, instruction)")]
 check("order: source, changed version, instruction", order == sorted(order))
 

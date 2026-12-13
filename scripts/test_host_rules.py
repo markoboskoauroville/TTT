@@ -110,6 +110,21 @@ check("A dictation opens the box when the Style badge is on, never from inside t
       "MaStyleBox.openAfterDictation(" in ctrl2 and "!MaStyleBox.visible && MaStyleBox.on(context)" in ctrl2
       and "MaStyleBadge()" in code(SRC / "dictate/ui/MaRecordMeter.kt"))
 check("Type goes into the field he came from (never sent)", "MaReResult.acceptFor(" in box)
+# NO DOWNGRADES for the box as a thread (Marko, 13.12.2026): every action of the tabbed box stays, in sight.
+scr = box[box.index("private fun StyleBoxScreen("):box.index("private fun AskedBalloon(")]
+check("NO DOWNGRADES: the box keeps its four tab keys, Type, Send, Send Source, Copy, Close, the model row, the instruction box with Send on Enter",
+      '"Original", "Style", "Reprompt", "New message"' in scr and '"Type"' in scr and '"Send"' in scr and '"Send Source"' in scr
+      and "Icons.Default.ContentCopy" in scr and "Icons.Default.Close" in scr and "b.pickEngine(app, e)" in scr
+      and "keyboardActions = KeyboardActions(onSend = { send() })" in scr and "BackHandler { onClose() }" in scr)
+check("NO DOWNGRADES: Original, Style and every new message can still be edited by hand in the box",
+      "onEdit = { b.original = it }" in scr and "onEdit = { b.styled = it }" in scr and "onEdit = { s.text = it }" in scr
+      and "value = text, onValueChange = onEdit" in box)
+check("The box is a thread: every version on screen top to bottom, each with its own T-arrow Type key, as tall as the screen",
+      "LazyColumn(" in scr and "b.replies.forEachIndexed" in scr and "weight(1f, fill = false)" in scr
+      and "icon = MaTypeArrowIcon" in box and "maxText" not in box and "animateScrollToItem(rows.lastIndex)" in scr)
+check("The thread lives in the session object, not in the window (rule 26)",
+      "val replies = mutableStateListOf<Step>()" in box and "var instruction by mutableStateOf(\"\")" in box
+      and "var instruction by remember" not in scr)
 check("Settings: Auto correction and AI holds the style switch and the engine", '"Auto correction and AI"' in code(SRC / "app/settings/dictate/MaAutoScreen.kt")
       and "MaStyleBox.setOn(" in code(SRC / "app/settings/dictate/MaAutoScreen.kt") and "MaReEngine.setEngine(e)" in code(SRC / "app/settings/dictate/MaAutoScreen.kt"))
 appk = code(SRC / "FlorisApplication.kt")

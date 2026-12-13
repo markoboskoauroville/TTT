@@ -20,6 +20,9 @@ ever leaves the phone through this; status shows counts only.
     python3 tools/ttt_remote.py tap X Y | swipe X1 Y1 X2 Y2 [ms] | key BACK | text "abc"   (all pass the lock)
     python3 tools/ttt_remote.py install 642             # release build-642 from GitHub, adb install -r (never uninstall)
     python3 tools/ttt_remote.py log                     # files/engines_log.txt
+    python3 tools/ttt_remote.py box open "text"         # the style box as after a dictation of "text" (real Style request)
+    python3 tools/ttt_remote.py box reprompt "make it shorter"   # one instruction; its answer is added to the thread
+    python3 tools/ttt_remote.py box state               # the thread: every card (name, writer, text)
     python3 tools/ttt_remote.py claude "MAC_SES3" "text" # a Claude Code session writes into Marko's RE chat (MaClaudeLink)
     python3 tools/ttt_remote.py lock "what I am doing" --minutes 5   # top bar with a countdown, TAKE OVER on the right
     python3 tools/ttt_remote.py request "what for"      # v11: the blob asks him; waits until he hands the phone over
@@ -222,6 +225,10 @@ def main(argv):
     elif cmd == "claude":
         # The Mac's way in (13.11.2026): one message from a Claude Code session into that session's thread.
         print(call("dev.ttt.remote.CLAUDE_SAY", 20, **{"from": pos[0], "text": " ".join(pos[1:])}))
+    elif cmd == "box":
+        # The style box as a thread (13.12.2026): open / reprompt / state.
+        op = pos[0] if pos else "state"
+        print(json.dumps(call("dev.ttt.remote.BOX", 30, op=op, t=" ".join(pos[1:]) or None), indent=1, ensure_ascii=False))
     elif cmd == "log":
         print(adb("shell", "cat", f"{FILES}/engines_log.txt"))
     else:

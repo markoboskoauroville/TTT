@@ -3955,6 +3955,18 @@ object DictateController {
     }
 
     /**
+     * adb (dev.ttt.remote.BOX op=open, 13.12.2026): the style box opens with [text] exactly as after a dictation into the
+     * field the keyboard is on now (its Style request is real). Returns that app's package, or null when no other app's
+     * field is in front.
+     */
+    fun openBoxForTest(context: Context, text: String): String? {
+        val info = editor(context).activeInfo
+        val p = info.packageName?.takeIf { it != context.packageName } ?: return null
+        MaStyleBox.openAfterDictation(context, text, p, info.base.fieldId)
+        return p
+    }
+
+    /**
      * Re-transcribes a stored entry's retained audio (issue #140) and commits the fresh result into the
      * field, then overwrites the entry's text in place. The history-owned WAV is copied to a cache temp
      * first so the shared transcribe path's finally-delete can't remove it. Marked as a replay so stats

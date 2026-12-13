@@ -256,6 +256,21 @@ class EngineDebugReceiver : BroadcastReceiver() {
                         remoteOut(app, i, JSONObject().put("ok", true).put("url", dev.patrickgold.florisboard.dictate.MaClaudeLink.url(app))
                             .put("token", dev.patrickgold.florisboard.dictate.MaClaudeLink.hasToken(app)))
                     }
+                    "dev.ttt.remote.BOX" -> {
+                        // The style box as a thread (13.12.2026). op=open t=... : opens it with t as the dictation, on the
+                        // field the keyboard is on (Style is a real request); op=reprompt t=... : one instruction, its answer
+                        // added to the thread; op=state : the cards (name, writer, text). Never a key.
+                        val box = dev.patrickgold.florisboard.dictate.MaStyleBox
+                        val t = i.getStringExtra("t").orEmpty()
+                        val o = kotlinx.coroutines.withContext(Dispatchers.Main) {
+                            when (i.getStringExtra("op") ?: "state") {
+                                "open" -> JSONObject().put("ok", true).put("app", DictateController.openBoxForTest(app, t) ?: "no field in front")
+                                "reprompt" -> { box.reprompt(app, t); JSONObject().put("ok", t.isNotBlank()) }
+                                else -> box.threadJson().put("ok", true)
+                            }
+                        }
+                        remoteOut(app, i, o)
+                    }
                     "dev.ttt.remote.RE_ENGINE" -> {
                         val e = i.getStringExtra("e").orEmpty()
                         val ok = e in listOf("anthropic_auto", "opus", "sonnet", "qwen")
