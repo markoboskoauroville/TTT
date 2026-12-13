@@ -824,3 +824,11 @@ voices. Stopped here: a further build plus a full suite (~1 h) would not finish 
 **Status:** saved first.
 
 **Status (12.12.2026):** built: a Reprompt always sends Original as the message in the field and the newest changed version (New message, else Style) named as a changed version (MaStyleBox.repromptMsgs, CHANGED_PREFIX); key Send Source on the Style, Reprompt and New message tabs types Original into the app. Test scripts/test_reprompt_source.py (11 checks). Not yet tried on a phone.
+
+## 13.12.2026, Marko (said in a Mac session): the style box as a vertical chat of every version, each with a type key
+
+> "Please, using agent with the right model, fix my TTT keyboard. I want in this style edit mode that I always see the previous message, so I can always actually all the messages as I go from the step by step to different phases of correcting a message. I want that this application open, even if it can take the full screen of a phone. For each step, it's like a chat interface, vertically from the top to the bottom. Original, first step, and then when I reprompt, third step. I already see all three messages, and I can send any one of them.
+>
+> You can, for example, make an icon at each of these windows when there is a history of corrections, which is a T, which means type, and the arrow, so I can type any of them. I can go back and forth with text. That's the idea. Please build new TTT."
+
+**Status:** saved first.
