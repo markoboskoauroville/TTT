@@ -46,7 +46,7 @@ object EngineMatrix {
         }
 
     suspend fun transcription(
-        c: Context, engines: List<String>, routes: List<String>, runs: Int, only: Set<String>?, out: (String) -> Unit,
+        c: Context, engines: List<String>, routes: List<String>, runs: Int, only: Set<String>?, live: Boolean = false, out: (String) -> Unit,
     ): File {
         val res = File(dir(c), "results.jsonl")
         if (running) { out("matrix already running"); return res }
@@ -65,17 +65,22 @@ object EngineMatrix {
                 val copy = File(c.cacheDir, "matrix_take.wav")
                 clip.wav.copyTo(copy, overwrite = true)
                 val sec = ClipBuffer.seconds(clip.wav)
-                val t0 = System.currentTimeMillis()
-                val d = runCatching { DictateController.debugTakeFile(c, copy, sec.toLong().coerceAtLeast(1)) }
+                var t0 = System.currentTimeMillis()
+                val d = runCatching {
+                    val s = sec.toLong().coerceAtLeast(1)
+                    // live (TT1, 22.12.2026): the clip is spoken into the live upload first; the clock starts at the stop.
+                    if (live) DictateController.debugTakeLive(c, copy, s) else DictateController.debugTakeFile(c, copy, s)
+                }
                     .getOrElse { e -> DictateController.DebugTake().also { it.error = "harness: " + e.javaClass.simpleName + " " + e.message } }
+                if (d.stoppedAt > 0) t0 = d.stoppedAt
                 val ms = System.currentTimeMillis() - t0
-                val line = JSONObject().put("kind", "stt").put("clip", clip.name).put("lang", clip.lang).put("sec", sec)
+                val line = JSONObject().put("kind", if (live) "stt-live" else "stt").put("live", d.live).put("clip", clip.name).put("lang", clip.lang).put("sec", sec)
                     .put("engine", engine).put("route", route).put("run", run).put("ok", d.text != null && d.text!!.isNotBlank())
                     .put("path", d.path).put("answeredBy", d.answeredBy).put("ms", ms).put("text", d.text ?: "")
                     .put("error", d.error ?: "").put("outcome", d.outcome).put("statuses", JSONArray(d.statuses.toList().takeLast(14)))
                     .put("at", t0)
                 res.appendText(line.toString() + "\n")
-                out("stt ${clip.name} $engine $route #$run: " + (if (d.text != null) "ok ${ms}ms" else "FAIL " + d.error?.take(80)))
+                out((if (live) "live (${d.live}) " else "stt ") + "${clip.name} $engine $route #$run: " + (if (d.text != null) "ok ${ms}ms" else "FAIL " + d.error?.take(80)))
             }
         } finally {
             EngineStore.setSelected(c, "hr", keepHr)

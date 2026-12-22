@@ -2,8 +2,12 @@
 """Drive TTT's engine matrix on a phone over adb (28.11.2026). Never prints or touches a key.
 
     python3 tests/matrix/run_matrix.py <serial> stt   [--engines a,b] [--routes fra,direct] [--runs 3] [--only clip,clip]
+    python3 tests/matrix/run_matrix.py <serial> live  [--runs 3] [--only en_short,en_para,en_long]
     python3 tests/matrix/run_matrix.py <serial> style [--providers anthropic,groq] [--runs 3] [--only ...]
     python3 tests/matrix/run_matrix.py <serial> pull <out.jsonl>
+
+live (TT1): the clip is spoken in real time into the AssemblyAI live upload; ms = from the stop to the text. Each line
+says "live": "used" or why the WAV was sent instead. Make TTT the keyboard on a focused field BEFORE starting.
 
 Clips: tests/matrix/clips/<lang>_<name>.wav (16 kHz mono, plain 44-byte header) + .txt, pushed to
 Android/data/<pkg>/files/matrix/. Results: files/matrix/results.jsonl (appended), progress in files/engines_log.txt.
@@ -46,7 +50,7 @@ def wait_done(serial, start, marker, timeout):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("serial")
-    ap.add_argument("mode", choices=["stt", "style", "pull", "push"])
+    ap.add_argument("mode", choices=["stt", "live", "style", "pull", "push"])
     ap.add_argument("out", nargs="?")
     ap.add_argument("--engines")
     ap.add_argument("--routes", default="fra,direct")
@@ -73,6 +77,11 @@ def main():
         cmd += ["-a", "dev.ttt.engines.MATRIX", "--es", "r", a.routes, "--ei", "n", str(a.runs)]
         if a.engines:
             cmd += ["--es", "e", a.engines]
+        marker = "matrix done"
+    elif a.mode == "live":
+        # English, AssemblyAI, direct: the only take that goes live. The other clips would only measure the old path.
+        cmd += ["-a", "dev.ttt.engines.MATRIX", "--es", "r", "direct", "--ei", "n", str(a.runs), "--es", "e", "assemblyai", "--ez", "live", "true"]
+        a.only = a.only or "en_short,en_para,en_long"
         marker = "matrix done"
     else:
         cmd += ["-a", "dev.ttt.engines.STYLE_MATRIX", "--es", "p", a.providers, "--ei", "n", str(a.runs)]

@@ -209,13 +209,14 @@ class EngineDebugReceiver : BroadcastReceiver() {
                         remoteOut(app, i, JSONObject().put("log", dev.patrickgold.florisboard.dictate.MaLog.readAll()))
                     }
                     "dev.ttt.engines.MATRIX" -> {
-                        // The engine matrix (EngineMatrix, 28.11.2026): e=engines (comma), r=fra,direct, n=runs, only=clip names.
+                        // The engine matrix (EngineMatrix, 28.11.2026): e=engines (comma), r=fra,direct, n=runs, only=clip names,
+                        // live=true: each clip is spoken in real time into the live upload (TT1).
                         val engines = (i.getStringExtra("e") ?: EngineCatalog.ALL.joinToString(",") { it.id }).split(',').map { it.trim() }.filter { it.isNotEmpty() }
                         val routes = (i.getStringExtra("r") ?: "fra,direct").split(',').map { it.trim() }.filter { it.isNotEmpty() }
                         val only = i.getStringExtra("only")?.split(',')?.map { it.trim() }?.toSet()
                         val n = i.getIntExtra("n", 1)
                         dev.patrickgold.florisboard.dictate.MaReChat.scope.launch(Dispatchers.IO) {
-                            EngineMatrix.transcription(app, engines, routes, n, only) { out(it) }
+                            EngineMatrix.transcription(app, engines, routes, n, only, i.getBooleanExtra("live", false)) { out(it) }
                         }
                     }
                     "dev.ttt.engines.STYLE_MATRIX" -> {
