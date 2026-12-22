@@ -834,3 +834,9 @@ voices. Stopped here: a further build plus a full suite (~1 h) would not finish 
 **Status:** saved first.
 
 **Status (13.12.2026):** built 734 + 735: the box is a vertical thread (Original, Style 1, every Reprompt answer under its instruction), each card with a T-arrow key that types that exact version; the box may take the whole screen; RE on a field holding a version reopens the thread. Proven on the Pixel 7 emulator with Sonnet on 734, the scroll fix on 735, and re-checked on 736 (Latest) (TAKEOVER.md 13.12.2026). Not on his phones yet (none connected).
+
+## 22.12.2026, Marko (through the strategy tab): AssemblyAI faster in TTT, as in Vox
+
+> "Ask a worker to update my keyboard for Android, TTT, to speed up the transcription with AssemblyAI. Same as we were doing here."
+
+**Status (22.12.2026):** paused (film first, computer restart). Baseline measured, plan written, no app code changed: top of TAKEOVER.md, docs/assemblyai-live-2026-12-22.md.
