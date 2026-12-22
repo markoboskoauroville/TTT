@@ -54,6 +54,31 @@ object ClipBuffer {
         }.getOrNull()
     }
 
+    /**
+     * [add] for a clip whose 16 kHz audio is still being made (a live take, TT1): the entry is the newest from now on, so
+     * [setLastReference] right after the commit finds this one and not the take before it. The returned function puts the
+     * audio in; until then [list] does not show the clip. Null when clips are off or nothing could be written.
+     */
+    fun addLater(c: Context, lang: String, text: String, engine: String, seconds: Double): ((File) -> Unit)? {
+        if (!EngineStore.clipsOn(c) || text.isBlank()) return null
+        val l = if (lang == "en") "en" else "hr"
+        return runCatching {
+            val id = System.currentTimeMillis().toString()
+            val d = dir(c, l)
+            val json = File(d, "$id.json")
+            json.writeText(JSONObject().put("ref", text).put("engine", engine).put("sec", seconds).toString())
+            lastId = id
+            lastLang = l
+            val put: (File) -> Unit = { wav ->
+                runCatching {
+                    // Thrown away in the meantime (discardLast, clear): it stays away.
+                    if (json.exists()) { wav.copyTo(File(d, "$id.wav"), overwrite = true); prune(c, l) }
+                }
+            }
+            put
+        }.getOrNull()
+    }
+
     fun list(c: Context, lang: String): List<Clip> {
         val d = dir(c, lang)
         return d.listFiles().orEmpty().filter { it.name.endsWith(".wav") }.mapNotNull { w ->

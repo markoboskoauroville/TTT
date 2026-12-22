@@ -76,6 +76,7 @@ import dev.patrickgold.florisboard.ime.text.key.KeyVariation
 import dev.patrickgold.florisboard.editorInstance
 import dev.patrickgold.florisboard.keyboardManager
 import dev.patrickgold.florisboard.lib.util.AppVersionUtils
+import kotlinx.coroutines.async
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeoutOrNull
@@ -484,6 +485,10 @@ object DictateController {
         @Volatile var text: String? = null
         @Volatile var error: String? = null
         @Volatile var outcome: String = ""
+        /** The live take (LiveAssembly): "used", or why not; "" when it was not asked for. */
+        @Volatile var live: String = ""
+        /** When the talking ended (debugTakeLive), so the wait is measured from his stop. */
+        @Volatile var stoppedAt: Long = 0L
     }
     @Volatile private var debugTake: DebugTake? = null
 
@@ -492,14 +497,54 @@ object DictateController {
      * (transcribe(): the FRA / chain / old-path decision, the engine, the retries), and returns what happened.
      * Only when the keyboard is idle. adb only (EngineDebugReceiver needs android.permission.DUMP).
      */
-    suspend fun debugTakeFile(context: Context, wav: File, seconds: Long): DebugTake = withContext(Dispatchers.Main) {
+    suspend fun debugTakeFile(context: Context, wav: File, seconds: Long): DebugTake = debugTakeOf(context, wav, seconds, DebugTake(), null)
+
+    /**
+     * The same take, but the clip is first SPOKEN into the live upload (TT1, 22.12.2026): the opener and the sink a real
+     * recording uses, frame by frame at the speed of speech, and only then transcribe() with the finished WAV beside it.
+     * [DebugTake.stoppedAt] is the moment of the stop: the wait he feels is counted from there.
+     */
+    suspend fun debugTakeLive(context: Context, wav: File, seconds: Long): DebugTake {
         val d = DebugTake()
+        val liveTake = openLiveAssembly(context.applicationContext) { AudioDecode.TARGET_SAMPLE_RATE }
+        if (liveTake == null) d.live = "not eligible (language, engine, FRA or proxy)"
+        try {
+            withContext(Dispatchers.IO) {
+                liveTake?.open()
+                val frame = AudioDecode.TARGET_SAMPLE_RATE / 25 * 2 // 40 ms
+                val buf = ByteArray(frame)
+                val began = SystemClock.elapsedRealtime()
+                var sent = 0L
+                java.io.DataInputStream(wav.inputStream().buffered()).use { s ->
+                    s.skipBytes(44)
+                    while (true) {
+                        var n = 0
+                        while (n < frame) { val r = s.read(buf, n, frame - n); if (r < 0) break; n += r }
+                        if (n == 0) break
+                        // A frame exists only once it has been spoken: wait for its end, then hand it over.
+                        sent += n
+                        delay((began + sent * 1000 / (AudioDecode.TARGET_SAMPLE_RATE * 2) - SystemClock.elapsedRealtime()).coerceAtLeast(0L))
+                        liveTake?.feed(buf, n)
+                    }
+                }
+                liveTake?.finish()
+            }
+            d.stoppedAt = System.currentTimeMillis()
+            return debugTakeOf(context, wav, seconds, d, liveTake)
+        } finally {
+            liveTake?.abort()
+        }
+    }
+
+    private suspend fun debugTakeOf(
+        context: Context, wav: File, seconds: Long, d: DebugTake, liveTake: dev.patrickgold.florisboard.dictate.engines.LiveAssembly?,
+    ): DebugTake = withContext(Dispatchers.Main) {
         if (_state.value !is UiState.Idle && _state.value !is UiState.Error) { d.error = "keyboard busy: " + _state.value.javaClass.simpleName; return@withContext d }
         debugTake = d
         val watch = scope.launch { _maStatus.collect { if (it.isNotBlank() && d.statuses.lastOrNull() != it) d.statuses.add(it) } }
         try {
             transcribeJob = null
-            transcribe(context.applicationContext, wav, recordedSeconds = seconds, gate = true, source = DictateHistorySource.KEYBOARD)
+            transcribe(context.applicationContext, wav, recordedSeconds = seconds, gate = true, source = DictateHistorySource.KEYBOARD, liveTake = liveTake)
             transcribeJob?.join()
             if (d.text == null && d.error == null) {
                 val st = _state.value
@@ -895,6 +940,7 @@ object DictateController {
             _state.value = current.copy(startedAtMs = SystemClock.elapsedRealtime(), paused = false)
         } else {
             rec.pause()
+            dropLiveAssembly() // the service aborts an upload that goes silent: this take is sent as a WAV
             val segment = SystemClock.elapsedRealtime() - current.startedAtMs
             _state.value = current.copy(accumulatedMs = current.accumulatedMs + segment, paused = true)
         }
@@ -1120,6 +1166,7 @@ object DictateController {
         _lockSlideProgress.value = 0f
         startJob?.cancel()
         startJob = null
+        dropLiveAssembly()
         // A cancelled recording is not thrown away any more (Marko, 13.11.2026): "if I by accident cancel my
         // transcription it exists in the history as audio file". The audio goes to the history as "audio only",
         // to be re-transcribed there; it is deleted only when he clears the history or deletes that entry.
@@ -1487,7 +1534,7 @@ object DictateController {
                     ) { flushSegment(appContext, splitterAlreadyReset = true) }.also { it.start() }
                 } else null
                 // The mic PCM tap: the realtime session (batch mode), the VAD splitter (auto-split), or none.
-                val pcmSink: ((ByteArray, Int) -> Unit)? = when {
+                var pcmSink: ((ByteArray, Int) -> Unit)? = when {
                     // Off the main thread: opening the stream builds an HTTP client and a WebSocket, and
                     // doing that inline stalled the UI thread long enough for Android to cancel the
                     // in-flight touch — which killed push-to-talk ~90 ms into a hold (#235).
@@ -1495,7 +1542,13 @@ object DictateController {
                     segmentVad != null -> { val v = segmentVad!!; { pcm, len -> v.feed(pcm, len) } }
                     else -> null
                 }
-                recorder = RecordingController(appContext).also { rc ->
+                val rc = RecordingController(appContext)
+                // AssemblyAI while he talks (TT1, LiveAssembly). Not for a continued take: its first half is in another file.
+                dropLiveAssembly()
+                if (pcmSink == null && seedAccumulatedMs == 0L && !segmented && liveAssemblyAllowed(appContext)) {
+                    liveAssembly = openLiveAssembly(appContext) { rc.activeSampleRate }?.also { pcmSink = it::feed }
+                }
+                recorder = rc.also {
                     rc.start(
                         audioSource, pcmSink,
                         // Only a press that came through Screen Copy (injected, not a finger on this glass) may use the
@@ -1519,6 +1572,8 @@ object DictateController {
                         android.util.Log.i("TTT-MACMIC", "recording from the PHONE microphone")
                     }
                 }
+                // After the microphone, never before it: the frames wait in its queue until the line is open.
+                liveAssembly?.let { l -> scope.launch(Dispatchers.IO) { l.open() } }
                 // Take the microphone foreground before anything else can take the screen. From here
                 // the recording belongs to a service rather than to the keyboard window, so switching
                 // apps, locking, or anything else coming to the front no longer ends it.
@@ -1541,6 +1596,7 @@ object DictateController {
                     stopAndTranscribe(appContext)
                 }
             } catch (t: Throwable) {
+                dropLiveAssembly()
                 recorder = null
                 segmentVad?.release()
                 segmentVad = null
@@ -1616,13 +1672,18 @@ object DictateController {
         val recordedSeconds = recordedSecondsOf(_state.value)
         val recorderStopStartedNanos = SystemClock.elapsedRealtimeNanos()
         val audioFile = activeRecorder?.stop()
+        // The capture thread has ended, so every frame is in: say the end now, not after the clean-up below.
+        val liveTake = liveAssembly?.also { it.finish() }
+        liveAssembly = null
         logLatency(latencyTrace, "recorderStopped", recorderStopStartedNanos)
         val routingCleanupStartedNanos = SystemClock.elapsedRealtimeNanos()
         cleanupAudioRouting()
         logLatency(latencyTrace, "audioRoutingCleaned", routingCleanupStartedNanos)
         val carry = carryOverAudio
         carryOverAudio = null
+        if (carry != null) liveTake?.abort()
         if (audioFile == null || !audioFile.exists() || audioFile.length() == 0L) {
+            liveTake?.abort()
             // The new segment is unusable. If we were continuing an interrupted recording, fall back to
             // transcribing the carried-over segment alone rather than losing it.
             if (carry != null && carry.exists() && carry.length() > 0L) {
@@ -1635,7 +1696,7 @@ object DictateController {
             return
         }
         if (carry == null) {
-            transcribe(context, audioFile, recordedSeconds, forceLocal = forceLocal, latencyTrace = latencyTrace)
+            transcribe(context, audioFile, recordedSeconds, forceLocal = forceLocal, latencyTrace = latencyTrace, liveTake = liveTake)
             return
         }
         // Continuation: stitch the carried-over segment and the new one into a single audio so the whole
@@ -1651,6 +1712,76 @@ object DictateController {
             // Merge failed (rare): transcribe at least the newly recorded segment.
             merged.delete()
             transcribe(context, audioFile, recordedSeconds, forceLocal = forceLocal, latencyTrace = latencyTrace)
+        }
+    }
+
+    // ---------------------------------------------------------------- AssemblyAI while he talks (TT1, 22.12.2026)
+
+    /**
+     * The upload running beside the recording in progress, or null. NOT a [realtimeSession]: nothing is typed while he
+     * talks, and the stop, the silence check, the history and the retries stay those of a plain take.
+     */
+    private var liveAssembly: dev.patrickgold.florisboard.dictate.engines.LiveAssembly? = null
+
+    private fun dropLiveAssembly() {
+        liveAssembly?.abort()
+        liveAssembly = null
+    }
+
+    /** English, on the key whose own engine is AssemblyAI, sent straight there. Reads his choices, changes none. */
+    private fun liveAssemblyAllowed(appContext: Context): Boolean {
+        val account = MaProviders.transcriptionAccount()
+        return MaLanguage.active() == MaLanguage.EN &&
+            MaProviders.engineOverride == null &&
+            dev.patrickgold.florisboard.dictate.engines.EngineStore.selected(appContext, MaLanguage.EN) == "assemblyai" &&
+            !dev.patrickgold.florisboard.dictate.engines.FrankfurtRelay.on(appContext) &&
+            MaProviders.presetFor(account).transcriptionApi == TranscriptionApi.ASSEMBLYAI_ASYNC &&
+            !account.transcriptionViaChat &&
+            account.apiKey.isNotBlank() &&
+            // The live line has its own client: with a proxy or his own certificates the take goes the present way.
+            prefs.dictate.dictateProxyConfig() == null &&
+            !prefs.dictate.trustUserCertificates.get()
+    }
+
+    /**
+     * A live take ready to be fed, not yet connected; null when this take must go the present way. The cleaned text comes
+     * only from the dictation door; for the words as spoken the sync door is asked, which does not wait for a rewrite.
+     */
+    private fun openLiveAssembly(appContext: Context, rate: () -> Int): dev.patrickgold.florisboard.dictate.engines.LiveAssembly? = runCatching {
+        if (!liveAssemblyAllowed(appContext)) return@runCatching null
+        val account = MaProviders.transcriptionAccount()
+        val corrected = prefs.dictate.maCorrectedDictation.get() && MaProviders.maUseDictationPath(MaLanguage.EN)
+        val live = dev.patrickgold.florisboard.dictate.engines.LiveAssembly
+        dev.patrickgold.florisboard.dictate.engines.LiveAssembly(
+            url = if (corrected) live.DICTATION_URL else live.SYNC_URL,
+            apiKey = MaKeyRingStore.currentKey(account.providerId, account.apiKey),
+            model = {
+                if (corrected) null else dev.patrickgold.florisboard.dictate.provider.MaAssemblyCatalog.model(
+                    live.client, OpenAiCompatibleClient.SYNC_MODEL, dev.patrickgold.florisboard.dictate.provider.MaAssemblyModels.Path.SYNC,
+                )
+            },
+            keyterms = { MaSpelling.keyterms() },
+            corrected = corrected,
+            sourceRate = rate,
+        )
+    }.getOrNull()
+
+    /**
+     * The clip buffer's copy of a live take, made after the words are on their way: the reduction to 16 kHz would cost the
+     * time the live upload saved. From a copy, because the next recording writes into the same file.
+     */
+    private fun keepLiveClip(appContext: Context, audioFile: File, lang: String, text: String, engine: String) {
+        val put = dev.patrickgold.florisboard.dictate.engines.ClipBuffer.addLater(appContext, lang, text, engine, maWavSeconds(audioFile)) ?: return
+        val copy = File(appContext.cacheDir, "live_clip_${System.currentTimeMillis()}.wav")
+        if (runCatching { audioFile.copyTo(copy, overwrite = true) }.isFailure) return
+        scope.launch(Dispatchers.IO) {
+            val small = MaResample.toTargetRate(copy) ?: copy
+            try {
+                put(small)
+            } finally {
+                runCatching { small.delete() }
+                runCatching { copy.delete() }
+            }
         }
     }
 
@@ -1725,6 +1856,8 @@ object DictateController {
         source: String = DictateHistorySource.KEYBOARD,
         replayHistoryId: Long? = null,
         latencyTrace: BatchLatencyTrace = BatchLatencyTrace(),
+        // TT1: the upload that ran while he talked. It is waited for within its bound; without a text the WAV goes as before.
+        liveTake: dev.patrickgold.florisboard.dictate.engines.LiveAssembly? = null,
     ) {
         logLatency(latencyTrace, "transcribeEntered")
         // A recovery chosen on the error chip applies to this one send only.
@@ -1781,6 +1914,7 @@ object DictateController {
         // Logs the failed dictation with its audio (safety net, issue #140) unless this is a replay, then
         // drops the cache file. Async so the early-return callers don't block.
         fun logFailureAndDrop() {
+            liveTake?.abort()
             if (replayHistoryId != null) {
                 audioFile.delete()
                 return
@@ -1841,7 +1975,26 @@ object DictateController {
                 val skipSilent = prefs.dictate.skipSilentRecordings.get()
                 val trimGaps = prefs.dictate.trimSilentGaps.get()
                 val longform = prefs.dictate.longformMode.get().isEnabled
-                if (gate && !longform && (skipSilent || trimGaps)) {
+                val liveStartedAt = System.currentTimeMillis()
+                var liveText: String? = null
+                if (liveTake != null) {
+                    // Asked again: the language, the engine or FRA may have changed while he talked.
+                    if (sendEngine == null && !sendLocal && !sendDirect && liveAssemblyAllowed(appContext)) {
+                        // The silence check runs beside the wait, not before it. No speech = the block below decides, as always.
+                        val spoken = async(Dispatchers.Default) {
+                            !gate || longform || !skipSilent || runCatching { SpeechGate.hasSpeech(appContext, audioFile) }.getOrDefault(true)
+                        }
+                        val answered = liveTake.result()
+                        val heard = spoken.await() // also when there is no answer: the check below must not run beside this one
+                        liveText = answered?.takeIf { heard }
+                    } else {
+                        liveTake.abort()
+                    }
+                    val how = if (liveText != null) "used" else liveTake.why.ifBlank { "no speech heard" }
+                    debugTake?.live = how
+                    MaLog.add("stt", "AssemblyAI live: $how, ${System.currentTimeMillis() - liveStartedAt} ms after the stop")
+                }
+                if (liveText == null && gate && !longform && (skipSilent || trimGaps)) {
                     val gateStartedNanos = SystemClock.elapsedRealtimeNanos()
                     if (trimGaps) {
                         // One VAD pass yields both the speech decision and the segment map for trimming.
@@ -1953,9 +2106,10 @@ object DictateController {
                         "forced $engForced -> ${if (engFra) "FRANKFURT" else if (engChain && engSelected != "assemblyai") "chain direct" else "old direct path"}",
                 )
                 debugTake?.path = if (engFra) "FRANKFURT" else if (engChain && engSelected != "assemblyai") "chain direct" else "old direct path"
+                if (liveText != null) debugTake?.path = "live"
                 debugTake?.engineSelected = engSelected
                 var stageWav: File? = null
-                if (!chatAudio && (engChain || engFra || dev.patrickgold.florisboard.dictate.engines.EngineStore.clipsOn(appContext))) {
+                if (liveText == null && !chatAudio && (engChain || engFra || dev.patrickgold.florisboard.dictate.engines.EngineStore.clipsOn(appContext))) {
                     val engWav = MaResample.toTargetRate(uploadFile) ?: uploadFile
                     try {
                         stageWav = File(appContext.cacheDir, "engine_stage.wav")
@@ -1971,7 +2125,7 @@ object DictateController {
                         if (engWav !== uploadFile && engWav !== audioFile) runCatching { engWav.delete() }
                     }
                 }
-                if (engineOutcome == null && preset.transcriptionApi != TranscriptionApi.LOCAL_ONDEVICE) {
+                if (liveText == null && engineOutcome == null && preset.transcriptionApi != TranscriptionApi.LOCAL_ONDEVICE) {
                     val resampled = MaResample.toTargetRate(uploadFile)
                     if (resampled != null) {
                         if (uploadFile !== audioFile) runCatching { uploadFile.delete() }
@@ -1988,10 +2142,10 @@ object DictateController {
                         }
                     }
                 }
-                var maFormatTag = if (maEncoded) MaEncoder.TAG else "wav"
+                var maFormatTag = if (liveText != null) "live" else if (maEncoded) MaEncoder.TAG else "wav"
                 // Timed across encoding, upload, the service's queue and the answer, because that
                 // whole span is what "slow" means to someone waiting for their words to appear.
-                val maSendStartedAt = System.currentTimeMillis()
+                val maSendStartedAt = if (liveText != null) liveStartedAt else System.currentTimeMillis()
                 val request = TranscriptionRequest(
                     audioFile = uploadFile,
                     model = model,
@@ -2018,7 +2172,9 @@ object DictateController {
                 )
                 val providerStartedNanos = SystemClock.elapsedRealtimeNanos()
                 var usedLocalFallback = false
-                val result = if (engineOutcome != null) {
+                val result = if (liveText != null) {
+                    TranscriptionResult(liveText)
+                } else if (engineOutcome != null) {
                     TranscriptionResult(engineOutcome.text)
                 } else if (preset.transcriptionApi == TranscriptionApi.LOCAL_ONDEVICE) {
                     // On-device (issue #104): no HTTP client, no key; transcribe locally via sherpa-onnx.
@@ -2172,11 +2328,12 @@ object DictateController {
                         appContext, w, engLang, result.text, engineOutcome?.engineId ?: engSelected,
                     )
                 }
+                if (liveText != null && debugTake == null) keepLiveClip(appContext, audioFile, engLang, liveText, engSelected)
                 // The number the whole format experiment turns on: how long the words took to come
                 // back, measured across encoding, upload, queue and answer. Stored rather than only
                 // shown, so a comparison run over an evening survives being forgotten.
                 val maSendMs = System.currentTimeMillis() - maSendStartedAt
-                debugTake?.answeredBy = engineOutcome?.engineId ?: ("legacy:" + account.providerId)
+                debugTake?.answeredBy = engineOutcome?.engineId ?: ((if (liveText != null) "live:" else "legacy:") + account.providerId)
                 // setQuietly (8.12.2026): this save threw "cancelled" when the settings store had died (MaPrefsGuard),
                 // and the dictation ended there without a word, the text not typed and the audio deleted.
                 prefs.dictate.maLastSendMs.setQuietly(maSendMs)
@@ -2288,6 +2445,7 @@ object DictateController {
                 )
             } finally {
                 dev.patrickgold.florisboard.dictate.engines.FrankfurtRelay.directOnce = false
+                liveTake?.abort() // nothing once it has answered; closes the upload on his stop and on every failure
                 if (!keepAudio) audioFile.delete()
                 // Drop the trimmed upload copy (#232); the original audioFile is the one history keeps.
                 if (uploadFile !== audioFile) runCatching { uploadFile.delete() }
@@ -3609,6 +3767,7 @@ object DictateController {
             cancelRecording()
             return
         }
+        dropLiveAssembly()
         recorder = null
         _livePromptActive.value = false
         // Realtime (#128): drop the stream; the WAV is stashed below and recoverable via batch as usual.
