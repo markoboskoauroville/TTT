@@ -840,3 +840,11 @@ voices. Stopped here: a further build plus a full suite (~1 h) would not finish 
 > "Ask a worker to update my keyboard for Android, TTT, to speed up the transcription with AssemblyAI. Same as we were doing here."
 
 **Status (22.12.2026):** paused (film first, computer restart). Baseline measured, plan written, no app code changed: top of TAKEOVER.md, docs/assemblyai-live-2026-12-22.md.
+
+## 22.12.2026, Marko (through the strategy tab, TT2): Chirp 3 as the default for both languages, three keys
+
+> "update my TTT so it can use chirp as default for both languages ... they all need to have in same location that file which is download API ... make it compatible with three keys. We are going to make three keys. This is the first and two more."
+
+> "Maybe little bit bigger font or different color like orange color. So I know this one is default chirp three."
+
+**Status:** saved first.
