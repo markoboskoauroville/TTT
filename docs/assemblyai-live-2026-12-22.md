@@ -15,4 +15,4 @@ A finished WAV goes through the keyboard's own transcribe(): speech gate, encodi
 138.70 is not AssemblyAI: the keyboard was hidden and had no internet ("retry 4/10, no internet"); it went through once the keyboard was up.
 Raw lines: tests/matrix/results/tt1-baseline-1726-2026-12-22.jsonl.
 
-AFTER: not measured, nothing built yet. Target: English under 1 s.
+AFTER: built in 738 (LiveAssembly), not measured on a phone yet: `run_matrix.py <serial> live --runs 3`, steps in TAKEOVER.md. Target: English under 1 s.
