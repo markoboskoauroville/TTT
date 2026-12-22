@@ -5,6 +5,9 @@
 - Chirp always goes direct, also with FRA on: the relay's ring holds one account only.
 - Engine lists: the Chirp row orange, a little bigger, marked default. Logcat tag TTT-KEY: "chirp_3 <language> key file <name>: ok".
 - Not in it: the count of 60 free minutes per key (GK1); sending while he talks.
+- State 23.12.2026 00:25: build 739 installed on the Nothing (1739), 3 keys found, H and E switched to Chirp 3, FRA off. Unit tests green (ChirpKeysTest 6). One English take answered right, by the key stored earlier with the picker (all files were away at that moment): that key is the fourth in line, used only when files are missing.
+- NOT PROVEN on the phone: Croatian, a take with a key FILE, a take over 60 s, the "is gone" line, the orange row on screen. The phone was locked: Android cuts the internet of a hidden keyboard, so those takes ended in "Android blocks TTT's internet".
+- NEXT, phone unlocked, TTT open on a focused field: `python3 tests/matrix/run_matrix.py 0005534BC000140 stt --engines google_chirp --routes direct --only en_short,hr_short`, then the same with the first JSON renamed (put it back), a clip over 60 s, a screenshot of the long press on H; read `adb logcat -d -s TTT-KEY`.
 
 **TT1 cloud worker: AssemblyAI while he talks, BUILT, NOT TRIED ON A PHONE (22.12.2026).**
 - **Build 738: green** (release build-738, `ttt-build-738.apk`; unit-tests job and build job both success). On main, commits ca21bac, 0b4c37d, 5d3e9d2; no side branch was needed.
