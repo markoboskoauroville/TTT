@@ -116,6 +116,10 @@ object EngineChain {
         // of the stored order answered instead, without a word. Now the take stops with the audio kept and says why.
         else if (first != null) {
             val name = EngineCatalog.shortName(first)
+            if (first == "google_chirp") {
+                onStatus("$letter \u00b7 $name: no Google key file in Download/API \u00b7 audio kept")
+                throw EngineGaveUp("$name has no Google key file (.json) in Download/API")
+            }
             onStatus("$letter \u00b7 $name is not set up on this phone" + if (FrankfurtRelay.handles(first)) " \u00b7 FRA on runs it in Frankfurt" else "")
             throw EngineGaveUp("$name is not set up on this phone (no key or model)" + if (FrankfurtRelay.handles(first)) "; with FRA on, Frankfurt runs it" else "")
         }

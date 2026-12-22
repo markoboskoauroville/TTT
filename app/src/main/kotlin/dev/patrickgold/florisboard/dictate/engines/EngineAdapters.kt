@@ -31,6 +31,8 @@ import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -265,41 +267,103 @@ object EngineAdapters {
         return (0 until res.length()).joinToString(" ") { res.getJSONObject(it).getJSONArray("alternatives").getJSONObject(0).optString("transcript") }.trim()
     }
 
-    @Volatile private var gToken: Pair<String, Long>? = null
+    /** One access token per service account (its e-mail), kept 50 min. */
+    private val gTokens = java.util.concurrent.ConcurrentHashMap<String, Pair<String, Long>>()
 
     private fun b64url(b: ByteArray) = Base64.encodeToString(b, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
 
     /** OAuth for the service account: a signed JWT exchanged for an access token (cached 50 min). */
-    private suspend fun googleToken(c: Context): String {
-        gToken?.let { if (it.second > System.currentTimeMillis()) return it.first }
-        val sa = JSONObject(key(c, "google_chirp").first())
+    private suspend fun googleToken(account: JSONObject): String {
+        val who = account.getString("client_email")
+        gTokens[who]?.let { if (it.second > System.currentTimeMillis()) return it.first }
         val now = System.currentTimeMillis() / 1000
         val head = b64url("""{"alg":"RS256","typ":"JWT"}""".toByteArray())
-        val uri = sa.optString("token_uri", "https://oauth2.googleapis.com/token")
+        val uri = account.optString("token_uri", "https://oauth2.googleapis.com/token")
         val claims = b64url(
-            JSONObject().put("iss", sa.getString("client_email")).put("scope", "https://www.googleapis.com/auth/cloud-platform")
+            JSONObject().put("iss", who).put("scope", "https://www.googleapis.com/auth/cloud-platform")
                 .put("aud", uri).put("iat", now).put("exp", now + 3000).toString().toByteArray(),
         )
-        val pem = sa.getString("private_key").replace("-----BEGIN PRIVATE KEY-----", "").replace("-----END PRIVATE KEY-----", "").replace(Regex("\\s"), "")
-        val pk = java.security.KeyFactory.getInstance("RSA").generatePrivate(java.security.spec.PKCS8EncodedKeySpec(Base64.decode(pem, Base64.DEFAULT)))
+        val pem = account.getString("private_key").replace("-----BEGIN PRIVATE KEY-----", "").replace("-----END PRIVATE KEY-----", "").replace(Regex("\\s"), "")
+        val pk = try {
+            java.security.KeyFactory.getInstance("RSA").generatePrivate(java.security.spec.PKCS8EncodedKeySpec(Base64.decode(pem, Base64.DEFAULT)))
+        } catch (e: Exception) { throw EngineFailure(FailKind.AUTH, "key file unreadable") }
         val sig = java.security.Signature.getInstance("SHA256withRSA").apply { initSign(pk); update("$head.$claims".toByteArray()) }.sign()
         val form = okhttp3.FormBody.Builder().add("grant_type", "urn:ietf:params:oauth:grant-type:jwt-bearer").add("assertion", "$head.$claims.${b64url(sig)}").build()
-        val tok = JSONObject(send(Request.Builder().url(uri).post(form).build())).getString("access_token")
-        gToken = tok to System.currentTimeMillis() + 50 * 60_000L
+        val tok = try {
+            JSONObject(send(Request.Builder().url(uri).post(form).build())).getString("access_token")
+        } catch (f: EngineFailure) {
+            // Google answers 400 (invalid_grant) for a deleted or revoked key: that is a refused key, so the ring goes on.
+            throw if (f.message.orEmpty().startsWith("HTTP 400")) EngineFailure(FailKind.AUTH, "HTTP 400 at the token door") else f
+        }
+        gTokens[who] = tok to System.currentTimeMillis() + 50 * 60_000L
         return tok
     }
 
-    /** Chirp 3 on the v2 API, regional endpoint "us". */
+    /**
+     * Chirp 3 (Google Speech v2) with up to three service accounts in one ring ([ChirpKeys]): a refused or used-up account
+     * hands over to the next. A file that was used last time and is gone is said in the status line.
+     */
     private suspend fun googleChirp(c: Context, wav: File, lang: String): String {
-        val project = JSONObject(key(c, "google_chirp").first()).optString("project_id").ifEmpty { throw EngineFailure(FailKind.NOT_CONFIGURED, "no project id") }
-        val tok = googleToken(c)
-        val b64 = withContext(Dispatchers.IO) { Base64.encodeToString(wav.readBytes(), Base64.NO_WRAP) }
+        val acc = withContext(Dispatchers.IO) { ChirpKeys.accounts(c) }
+        if (acc.isEmpty()) throw EngineFailure(FailKind.NOT_CONFIGURED, "no Google key file in Download/API")
+        val next = acc.getOrElse(KeyRing.cursor(c, "google_chirp")) { acc[0] }.file
+        ChirpKeys.missingNote(ChirpKeys.lastFile(c), acc.map { it.file }, next)?.let {
+            android.util.Log.i("TTT-KEY", "chirp_3 $it")
+            KeyRing.statusSink?.invoke("Chirp 3: $it")
+        }
+        return KeyRing.run(c, "google_chirp", "Chirp 3 key") { line ->
+            val file = acc.firstOrNull { it.line == line }?.file ?: ChirpKeys.IMPORTED
+            val t0 = System.currentTimeMillis()
+            try {
+                val text = chirpWith(JSONObject(line), wav, lang)
+                android.util.Log.i("TTT-KEY", "chirp_3 ${gLang(lang)} key file $file: ok, ${System.currentTimeMillis() - t0} ms")
+                ChirpKeys.setLastFile(c, file)
+                text
+            } catch (f: EngineFailure) {
+                android.util.Log.i("TTT-KEY", "chirp_3 ${gLang(lang)} key file $file: ${f.kind} ${f.message?.take(30)}")
+                throw f
+            }
+        }
+    }
+
+    /** The whole take with one account; over [ChirpKeys.MAX_SECONDS] in pieces cut at a quiet place, sent side by side, joined in order. */
+    private suspend fun chirpWith(account: JSONObject, wav: File, lang: String): String {
+        val project = account.optString("project_id").ifEmpty { throw EngineFailure(FailKind.AUTH, "no project id") }
+        val tok = googleToken(account)
+        val bytes = withContext(Dispatchers.IO) { wav.readBytes() }
+        if (ClipBuffer.seconds(wav) <= ChirpKeys.MAX_SECONDS) return chirpPiece(project, tok, bytes, lang)
+        val head = java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        val rate = head.getInt(24)
+        val pcm = ShortArray((bytes.size - 44) / 2)
+        head.position(44)
+        head.asShortBuffer().get(pcm)
+        val pieces = ChirpKeys.cuts(pcm, rate)
+        return kotlinx.coroutines.coroutineScope {
+            pieces.map { r -> async { chirpPiece(project, tok, wavOf(pcm, r, rate), lang) } }.awaitAll()
+        }.filter { it.isNotBlank() }.joinToString(" ")
+    }
+
+    /** 16-bit mono WAV of the samples [r]. */
+    private fun wavOf(pcm: ShortArray, r: IntRange, rate: Int): ByteArray {
+        val size = (r.last - r.first + 1) * 2
+        val b = java.nio.ByteBuffer.allocate(44 + size).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        b.put("RIFF".toByteArray()).putInt(36 + size).put("WAVEfmt ".toByteArray()).putInt(16).putShort(1).putShort(1)
+        b.putInt(rate).putInt(rate * 2).putShort(2).putShort(16).put("data".toByteArray()).putInt(size)
+        for (i in r) b.putShort(pcm[i])
+        return b.array()
+    }
+
+    /** One request. The "eu" door, as Vox v98: measured a third faster than "us" from Zagreb (CS1, 22.12.2026), same words. */
+    private suspend fun chirpPiece(project: String, tok: String, wav: ByteArray, lang: String): String {
+        val b64 = withContext(Dispatchers.IO) { Base64.encodeToString(wav, Base64.NO_WRAP) }
         val cfg = JSONObject().put("autoDecodingConfig", JSONObject()).put("languageCodes", JSONArray().put(gLang(lang))).put("model", "chirp_3")
         val body = JSONObject().put("config", cfg).put("content", b64)
-        val req = Request.Builder().url("https://us-speech.googleapis.com/v2/projects/$project/locations/us/recognizers/_:recognize")
+        val req = Request.Builder().url("https://eu-speech.googleapis.com/v2/projects/$project/locations/eu/recognizers/_:recognize")
             .header("Authorization", "Bearer $tok").post(body.toString().toRequestBody(JSONT)).build()
         val res = JSONObject(send(req)).optJSONArray("results") ?: return ""
-        return (0 until res.length()).joinToString(" ") { res.getJSONObject(it).getJSONArray("alternatives").getJSONObject(0).optString("transcript") }.trim()
+        return (0 until res.length()).joinToString(" ") {
+            res.getJSONObject(it).optJSONArray("alternatives")?.optJSONObject(0)?.optString("transcript").orEmpty()
+        }.trim()
     }
 
     // ------------------------------------------------------------------ cloud, upload then poll

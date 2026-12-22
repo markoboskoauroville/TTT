@@ -2713,6 +2713,7 @@ private fun MaEngineMenu(lang: String, anchor: androidx.compose.ui.geometry.Rect
             Box(Modifier.fillMaxWidth().height(1.dp).background(MaPanelEdge))
             for (id in ids.reversed()) {
                 val sel = id == chosen
+                val main = id == dev.patrickgold.florisboard.dictate.engines.EngineCatalog.DEFAULT
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -2727,10 +2728,11 @@ private fun MaEngineMenu(lang: String, anchor: androidx.compose.ui.geometry.Rect
                 ) {
                     Text(
                         text = dev.patrickgold.florisboard.dictate.engines.EngineCatalog.shortName(id) + dev.patrickgold.florisboard.dictate.engines.EngineScores.suffix(context, id, lang),
-                        color = if (sel) red else Color(0xFFECEAE3), fontSize = 16.sp,
-                        fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal, maxLines = 1,
+                        color = if (main) MaDefaultEngineOrange else if (sel) red else Color(0xFFECEAE3), fontSize = if (main) 19.sp else 16.sp,
+                        fontWeight = if (sel || main) FontWeight.Bold else FontWeight.Normal, maxLines = 1,
                         modifier = Modifier.weight(1f),
                     )
+                    if (main) Text(text = "default", color = MaDefaultEngineOrange, fontSize = 13.sp, maxLines = 1, modifier = Modifier.padding(end = 8.dp))
                     Text(text = engineSubLabel(context, id), color = Color(0x99FFFFFF), fontSize = 13.sp, maxLines = 1)
                 }
             }

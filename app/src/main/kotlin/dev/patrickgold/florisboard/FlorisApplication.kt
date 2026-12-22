@@ -190,6 +190,7 @@ class FlorisApplication : Application() {
             DictateLegacyMigrator.addRepromptKeyIfNeeded()
             DictateLegacyMigrator.addWhatsAppKeyIfNeeded()
             DictateLegacyMigrator.addEngineKeysIfNeeded()
+            runCatching { dev.patrickgold.florisboard.dictate.engines.EngineStore.adoptChirpDefault(this@FlorisApplication) }
             MaLog.initialize(this@FlorisApplication)
             dev.patrickgold.florisboard.dictate.MaStartLog.logOpen()
             dev.patrickgold.florisboard.dictate.MaProviders.appContext = this@FlorisApplication

@@ -847,4 +847,4 @@ voices. Stopped here: a further build plus a full suite (~1 h) would not finish 
 
 > "Maybe little bit bigger font or different color like orange color. So I know this one is default chirp three."
 
-**Status:** saved first.
+**Status (22.12.2026):** built, see the top of TAKEOVER.md.

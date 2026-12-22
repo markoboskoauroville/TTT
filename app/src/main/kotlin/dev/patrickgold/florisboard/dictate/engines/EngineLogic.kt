@@ -50,6 +50,9 @@ data class EngineSpec(
 object EngineCatalog {
     const val FAKE = "fake429"
 
+    /** THE default engine for H and E (Marko, 22.12.2026): orange, a little bigger and marked "default" in every engine list. */
+    const val DEFAULT = "google_chirp"
+
     val ALL: List<EngineSpec> = listOf(
         EngineSpec("parakeet", "Parakeet (on the phone)", EngineKind.LOCAL, Long.MAX_VALUE, QuotaReset.NONE, 0.0, false, "", "free, offline"),
         EngineSpec("android", "Android on-device", EngineKind.LOCAL, Long.MAX_VALUE, QuotaReset.NONE, 0.0, false, "", "free, offline, needs the language pack"),
@@ -91,8 +94,8 @@ object EngineCatalog {
     fun byId(id: String): EngineSpec? = if (id == FAKE) FAKE_SPEC else ALL.firstOrNull { it.id == id }
 
     /** Recommended chains from docs/stt-providers.md, the rest appended so every engine has a place. */
-    val DEFAULT_EN = listOf("parakeet", "groq_turbo", "cloudflare", "deepgram", "assemblyai", "gemini", "speechmatics", "groq_v3", "android", "google_chirp", "google_v1", "soniox", "elevenlabs")
-    val DEFAULT_HR = listOf("groq_v3", "elevenlabs", "deepgram", "parakeet", "cloudflare", "gemini", "assemblyai", "speechmatics", "groq_turbo", "android", "google_chirp", "google_v1", "soniox")
+    val DEFAULT_EN = listOf("google_chirp", "parakeet", "groq_turbo", "cloudflare", "deepgram", "assemblyai", "gemini", "speechmatics", "groq_v3", "android", "google_v1", "soniox", "elevenlabs")
+    val DEFAULT_HR = listOf("google_chirp", "groq_v3", "elevenlabs", "deepgram", "parakeet", "cloudflare", "gemini", "assemblyai", "speechmatics", "groq_turbo", "android", "google_v1", "soniox")
 
     fun defaultOrder(lang: String): List<String> = if (lang == "en") DEFAULT_EN else DEFAULT_HR
 

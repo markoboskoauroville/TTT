@@ -2094,7 +2094,8 @@ object DictateController {
                 val engSelected = sendEngine ?: dev.patrickgold.florisboard.dictate.engines.EngineStore.selected(appContext, engLang)
                 val engForced = MaProviders.engineOverride != null
                 val engChainOn = dev.patrickgold.florisboard.dictate.engines.EngineStore.chainOn(appContext)
-                val engChain = !chatAudio && !engForced && engChainOn
+                val engChain = !chatAudio && !engForced &&
+                    (engChainOn || engSelected == dev.patrickgold.florisboard.dictate.engines.EngineCatalog.DEFAULT)
                 // FRANKFURT ALWAYS (Marko, 14.11.2026): FRA on + an engine Frankfurt runs = the transcription goes through
                 // Frankfurt whatever chain_on / clips_on say (an old UI config had chain_on false and every take went direct).
                 val engFraOn = dev.patrickgold.florisboard.dictate.engines.FrankfurtRelay.on(appContext)

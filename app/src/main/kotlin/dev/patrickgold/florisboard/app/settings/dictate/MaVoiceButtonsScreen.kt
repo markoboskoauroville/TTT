@@ -173,6 +173,7 @@ fun MaVoiceButtonsScreen() = FlorisScreen {
                     for (id in ids) {
                         val spec = EngineCatalog.byId(id) ?: continue
                         val sel = id == chosen
+                        val main = id == EngineCatalog.DEFAULT
                         Surface(
                             shape = RoundedCornerShape(12.dp),
                             border = BorderStroke(if (sel) 2.dp else 1.dp, if (sel) red else MaterialTheme.colorScheme.outlineVariant),
@@ -182,7 +183,10 @@ fun MaVoiceButtonsScreen() = FlorisScreen {
                             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 0.dp, end = 6.dp, top = 2.dp, bottom = 2.dp)) {
                                 RadioButton(selected = sel, onClick = { EngineLive.select(c, lang, id) }, modifier = Modifier.size(36.dp))
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(colName(id) + dev.patrickgold.florisboard.dictate.engines.EngineScores.suffix(c, id, lang), style = MaterialTheme.typography.bodyMedium)
+                                    Text(colName(id) + dev.patrickgold.florisboard.dictate.engines.EngineScores.suffix(c, id, lang),
+                                        style = if (main) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium,
+                                        color = if (main) dev.patrickgold.florisboard.dictate.ui.MaDefaultEngineOrange else Color.Unspecified)
+                                    if (main) Text("default", style = MaterialTheme.typography.labelSmall, color = dev.patrickgold.florisboard.dictate.ui.MaDefaultEngineOrange)
                                     Text(
                                         when {
                                             spec.freeSeconds == Long.MAX_VALUE -> "free"

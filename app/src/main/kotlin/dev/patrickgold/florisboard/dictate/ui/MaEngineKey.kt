@@ -30,6 +30,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
+/** The default engine's colour in every engine list (Marko, 22.12.2026: "different color like orange"): the palette's own orange. */
+internal val MaDefaultEngineOrange = Color(dev.patrickgold.florisboard.dictate.MaKeyColors.PALETTE.first { it.name == "Orange" }.argb)
+
 /**
  * The inside of the H and E keys (Marko, 9.11.2026): the red dot and the letter at the LEFT edge, the
  * name of the engine that key uses in big letters across the rest of the key, sized to fit. A fallback

@@ -273,7 +273,7 @@ object KeyImporter {
     }
 
     private fun units(c: Context, ring: String): List<String> {
-        val cur = EngineKeys.ownLines(c, ring)
+        val cur = if (ring == "google_chirp") EngineKeys.lines(c, ring) else EngineKeys.ownLines(c, ring)
         return if (ring == "cloudflare" && cur.isNotEmpty()) listOf(cur.joinToString("\n")) else cur
     }
 

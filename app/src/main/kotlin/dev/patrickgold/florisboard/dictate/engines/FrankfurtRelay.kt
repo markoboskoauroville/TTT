@@ -55,10 +55,13 @@ object FrankfurtRelay {
     private const val PREFS = "ttt_frankfurt"
 
     /** The rings Frankfurt can run, the same ids as [KeyRing] uses on the phone. */
-    val RINGS = listOf("groq", "gemini", "deepgram", "assemblyai", "speechmatics", "soniox", "google_v1", "elevenlabs", "cloudflare", "google_chirp")
+    val RINGS = listOf("groq", "gemini", "deepgram", "assemblyai", "speechmatics", "soniox", "google_v1", "elevenlabs", "cloudflare")
 
-    /** Engines that run in Frankfurt; parakeet / android stay on the phone, the test engine too. */
-    fun handles(id: String) = id != "parakeet" && id != "android" && id != EngineCatalog.FAKE && EngineCatalog.byId(id) != null
+    /**
+     * Engines that run in Frankfurt; parakeet / android stay on the phone, the test engine too. Chirp 3 goes direct as well
+     * (22.12.2026): the relay holds one service account as one ring, three would break it, and the files are on the phone.
+     */
+    fun handles(id: String) = id != "parakeet" && id != "android" && id != "google_chirp" && id != EngineCatalog.FAKE && EngineCatalog.byId(id) != null
 
     private fun p(c: Context) = c.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 

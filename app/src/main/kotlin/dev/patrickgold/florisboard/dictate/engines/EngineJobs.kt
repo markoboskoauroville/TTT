@@ -145,7 +145,7 @@ class EngineDebugReceiver : BroadcastReceiver() {
                         val rings = JSONObject()
                         for (r in listOf("groq", "gemini", "google_v1", "deepgram", "assemblyai", "speechmatics", "soniox", "elevenlabs",
                             "speechify", "anthropic", "cloudflare", "google_chirp", dev.patrickgold.florisboard.dictate.MaReEngine.RING,
-                            dev.patrickgold.florisboard.dictate.MaReGithub.RING)) rings.put(r, EngineKeys.ownLines(app, r).size)
+                            dev.patrickgold.florisboard.dictate.MaReGithub.RING)) rings.put(r, (if (r == "google_chirp") EngineKeys.lines(app, r) else EngineKeys.ownLines(app, r)).size)
                         remoteOut(app, i, JSONObject().put("versionCode", v)
                             .put("reEngine", dev.patrickgold.florisboard.dictate.MaReEngine.engine())
                             .put("reChat", dev.patrickgold.florisboard.dictate.MaReChat.chatOn(app))

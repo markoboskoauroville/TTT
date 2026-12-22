@@ -31,6 +31,7 @@ object EngineLive {
 
     fun select(c: Context, lang: String, id: String) {
         EngineStore.setSelected(c, lang, id)
+        EngineStore.keepChoice(c)
         load(c)
     }
 

@@ -1,3 +1,11 @@
+**TT2: Chirp 3 is the default engine of H and E, three Google keys (22.12.2026).**
+- Keys: `dictate/engines/ChirpKeys.kt` reads every service account JSON in Download/API live (file-name order, one per account, three at most; a key imported with the picker follows). One ring with KeyRing: refused (also HTTP 400 at Google's token door) or used up = the next key; a file gone since the last take is said in the status line. No key at all = the take stops, audio kept, "no Google key file in Download/API"; never another engine (rule 11).
+- Default: `EngineCatalog.DEFAULT`; `EngineStore.adoptChirpDefault` switches H and E once, on the first start that finds a key; his own later choice stands.
+- Google takes under a minute per request: longer takes are cut at a quiet place (50 s pieces, sent side by side). Address "eu", as Vox v98.
+- Chirp always goes direct, also with FRA on: the relay's ring holds one account only.
+- Engine lists: the Chirp row orange, a little bigger, marked default. Logcat tag TTT-KEY: "chirp_3 <language> key file <name>: ok".
+- Not in it: the count of 60 free minutes per key (GK1); sending while he talks.
+
 **TT1 cloud worker: AssemblyAI while he talks, BUILT, NOT TRIED ON A PHONE (22.12.2026).**
 - **Build 738: green** (release build-738, `ttt-build-738.apk`; unit-tests job and build job both success). On main, commits ca21bac, 0b4c37d, 5d3e9d2; no side branch was needed.
 - **What it does:** English, key's engine AssemblyAI, FRA off: the audio goes up while he talks and only the end of it and the answer are left at the stop. The WAV is written beside it as always. No live text for any reason (refused, no line 1 s after the stop, no answer 4 s after that, empty) = the present path with the WAV, untouched. Which engines E and H use was not changed, so on his phone (groq_v3 / groq_turbo) nothing is different until a key's engine is assemblyai.

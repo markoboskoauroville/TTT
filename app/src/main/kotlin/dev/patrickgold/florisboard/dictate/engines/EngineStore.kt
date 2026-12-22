@@ -74,6 +74,8 @@ object EngineKeys {
 
     /** The ring: every stored key, one per line (Cloudflare holds account id then token; a service account is one JSON line). */
     fun lines(c: Context, engineId: String): List<String> {
+        // Chirp 3 (22.12.2026): the service account files in Download/API, read live, then what the picker stored.
+        if (engineId == "google_chirp") return ChirpKeys.lines(c)
         val own = ownLines(c, engineId)
         if (own.isNotEmpty()) return own
         // The existing key ring (AssemblyAI is already set up in the keyboard).
@@ -200,6 +202,19 @@ object EngineStore {
         }.getOrDefault("assemblyai")
     }
     fun setSelected(c: Context, lang: String, id: String) = p(c).edit().putString(slotKey(lang), id).apply()
+
+    /**
+     * Chirp 3 becomes the engine of H and E once, on the first start that finds a Google key (Marko, 22.12.2026: "use chirp
+     * as default for both languages"). After that, or once he picks an engine himself, his choice stands.
+     */
+    fun adoptChirpDefault(c: Context) {
+        if (p(c).getBoolean("chirp_default_v1", false) || !EngineKeys.has(c, EngineCatalog.DEFAULT)) return
+        p(c).edit().putString(slotKey("hr"), EngineCatalog.DEFAULT).putString(slotKey("en"), EngineCatalog.DEFAULT)
+            .putBoolean("en_" + EngineCatalog.DEFAULT, true).putBoolean("chirp_default_v1", true).apply()
+        EngineLive.load(c)
+        android.util.Log.i("TTT-KEY", "Chirp 3 is now the engine of H and E")
+    }
+    fun keepChoice(c: Context) = p(c).edit().putBoolean("chirp_default_v1", true).apply()
 
     /** The one preference slot of a language's chosen engine: H and E read and write through this and nothing else. */
     fun slotKey(lang: String): String = "sel_" + (if (lang == "en") "en" else "hr")
