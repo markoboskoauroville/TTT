@@ -848,3 +848,11 @@ voices. Stopped here: a further build plus a full suite (~1 h) would not finish 
 > "Maybe little bit bigger font or different color like orange color. So I know this one is default chirp three."
 
 **Status (22.12.2026):** built, see the top of TAKEOVER.md.
+
+## 23.12.2026, Marko (through the strategy tab, TT3): Chirp locked to one account by a switch
+
+> "Please add a switch, which actually is the way to lock it on one account or go to a different account. Now we lock it to the account which has $300 there."
+
+(Said for Vox; the strategy tab applies it to TTT too: one shared module everywhere.)
+
+**Status:** saved first.
