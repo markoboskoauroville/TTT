@@ -1,3 +1,11 @@
+**TT3: Chirp 3 locked to ONE Google account by a switch (23.12.2026, build 740, on the Nothing).**
+- `dictate/engines/ChirpAccounts.kt`, the twin of Vox v104's ChirpAccounts.swift: same words, same stored names (chirpLock, chirpAccount, chirpAccounts, chirpTrial, chirpUsed; prefs ttt_engines). Switch and account picker: Settings > Voice transcription buttons, above the engine lists. This replaces TT2's "one ring of three".
+- ON (default): only the picked account, default vox-chirp-2. Refused, missing or used up = the take stops, audio kept, the status names the account; never another account or engine. OFF: next account in the list after a refusal or at 58 minutes a month.
+- List: vox-chirp-2, vox-chirp. Every other account found is shown greyed as "kept out", also a new one from the key importer; add it with adb: `dev.ttt.engines.CHIRP_LOCK --es accounts a,b` (also `--es account X`, `--es v on|off`; answer in files/remote/<id>.json).
+- Minutes: counted per account before sending, this phone only (no shared count with Vox), started at 0 with build 740. Locked on the trial account there is no stop. That vox-chirp-2 carries the 300 dollar credit is S's reading, NOT measured.
+- Key 3 (paid) lies in Download/API_OFF on the Nothing, md5 unchanged.
+- PROVEN on the Nothing: recorded clips en and hr answered on project vox-chirp-2 (log TTT-KEY); a made-up refused account: locked = stopped and named, not locked = vox-chirp-2 answered; the switch tapped off and on, stored = shown, kept after a restart. NOT PROVEN: a take spoken into the microphone; the 58 minute stop on the phone (unit tests only); the Pixel.
+
 **TT2: Chirp 3 is the default engine of H and E, three Google keys (22.12.2026).**
 - Keys: `dictate/engines/ChirpKeys.kt` reads every service account JSON in Download/API live (file-name order, one per account, three at most; a key imported with the picker follows). One ring with KeyRing: refused (also HTTP 400 at Google's token door) or used up = the next key; a file gone since the last take is said in the status line. No key at all = the take stops, audio kept, "no Google key file in Download/API"; never another engine (rule 11).
 - Default: `EngineCatalog.DEFAULT`; `EngineStore.adoptChirpDefault` switches H and E once, on the first start that finds a key; his own later choice stands.

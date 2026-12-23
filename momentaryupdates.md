@@ -855,4 +855,4 @@ voices. Stopped here: a further build plus a full suite (~1 h) would not finish 
 
 (Said for Vox; the strategy tab applies it to TTT too: one shared module everywhere.)
 
-**Status:** saved first.
+**Status (23.12.2026):** built 740, on the Nothing, see the top of TAKEOVER.md.
