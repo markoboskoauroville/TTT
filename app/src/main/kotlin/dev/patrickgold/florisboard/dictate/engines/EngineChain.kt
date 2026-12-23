@@ -117,8 +117,9 @@ object EngineChain {
         else if (first != null) {
             val name = EngineCatalog.shortName(first)
             if (first == "google_chirp") {
-                onStatus("$letter \u00b7 $name: no Google key file in Download/API \u00b7 audio kept")
-                throw EngineGaveUp("$name has no Google key file (.json) in Download/API")
+                val why = ChirpAccounts.why(c) // "no Google key file in Download/API", or what the lock says
+                onStatus("$letter \u00b7 $name: $why \u00b7 audio kept")
+                throw EngineGaveUp("$name: $why")
             }
             onStatus("$letter \u00b7 $name is not set up on this phone" + if (FrankfurtRelay.handles(first)) " \u00b7 FRA on runs it in Frankfurt" else "")
             throw EngineGaveUp("$name is not set up on this phone (no key or model)" + if (FrankfurtRelay.handles(first)) "; with FRA on, Frankfurt runs it" else "")
@@ -172,6 +173,12 @@ object EngineChain {
                     if (t is kotlinx.coroutines.CancellationException && t !is kotlinx.coroutines.TimeoutCancellationException) throw t
                     if (t is EngineGaveUp) throw t
                     val k = FallbackRunner.classify(t)
+                    if (id == "google_chirp" && (k == FailKind.QUOTA || k == FailKind.AUTH || k == FailKind.NOT_CONFIGURED)) {
+                        // The locked account refused: said by name, and he picks (never another account or engine by itself).
+                        val why = if (k == FailKind.NOT_CONFIGURED) t.message ?: ChirpAccounts.why(c, sec) else ChirpAccounts.refused(c)
+                        onStatus("$letter \u00b7 ${cand.name}: $why \u00b7 audio kept")
+                        throw EngineGaveUp("${cand.name}: $why")
+                    }
                     if (k == FailKind.QUOTA || k == FailKind.AUTH) {
                         onStatus("$letter \u00b7 ${cand.name}: every key is out")
                         throw EngineGaveUp("${cand.name}: every key is out of free use or refused")

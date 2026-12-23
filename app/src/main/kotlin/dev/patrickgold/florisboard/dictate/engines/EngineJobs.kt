@@ -127,6 +127,13 @@ class EngineDebugReceiver : BroadcastReceiver() {
                         val f = dev.patrickgold.florisboard.dictate.MaUiConfig.exportTo(app, i.getIntExtra("v", 1))
                         out("ui exported " + f.length() + " bytes")
                     }
+                    "dev.ttt.engines.CHIRP_LOCK" -> {
+                        // TT3: v=on|off, account=<project>, accounts=<project,project> (the ones Chirp may use); without extras it only reads.
+                        i.getStringExtra("accounts")?.let { a -> ChirpAccounts.setAllowed(app, a.split(',').map { it.trim() }.filter { it.isNotEmpty() }) }
+                        val ok = i.getStringExtra("account")?.let { ChirpAccounts.setPicked(app, it) } ?: true
+                        i.getStringExtra("v")?.let { ChirpAccounts.setLocked(app, it != "off") }
+                        remoteOut(app, i, ChirpAccounts.state(app).put("ok", ok))
+                    }
                     "dev.ttt.engines.SIMNET" -> {
                         KeyRing.simulateNetFailures = i.getIntExtra("n", 3)
                         out("simulating " + KeyRing.simulateNetFailures + " network failures")

@@ -30,6 +30,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -47,6 +48,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import dev.patrickgold.florisboard.app.LocalNavController
 import dev.patrickgold.florisboard.app.Routes
+import dev.patrickgold.florisboard.dictate.engines.ChirpAccounts
 import dev.patrickgold.florisboard.dictate.engines.EngineCatalog
 import dev.patrickgold.florisboard.dictate.engines.EngineChain
 import dev.patrickgold.florisboard.dictate.engines.EngineKeys
@@ -55,6 +57,7 @@ import dev.patrickgold.florisboard.dictate.engines.EngineLive
 import dev.patrickgold.florisboard.dictate.engines.Quota
 import dev.patrickgold.florisboard.dictate.engines.EngineStore
 import dev.patrickgold.florisboard.dictate.ui.MaEngineKeyContent
+import dev.patrickgold.florisboard.dictate.ui.MaHost
 import dev.patrickgold.florisboard.lib.compose.FlorisScreen
 import kotlinx.coroutines.launch
 
@@ -165,6 +168,7 @@ fun MaVoiceButtonsScreen() = FlorisScreen {
                 confirmButton = { TextButton(onClick = { result = null }) { Text("OK") } },
             )
         }
+        ChirpLock(keysTick)
         Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             for (lang in listOf("hr", "en")) {
                 val chosen = live.selected[lang] ?: EngineStore.selected(c, lang)
@@ -207,5 +211,49 @@ fun MaVoiceButtonsScreen() = FlorisScreen {
             onClick = { nav.navigate(Routes.Settings.MaEngines) },
             modifier = Modifier.fillMaxWidth().padding(12.dp),
         ) { Text("Advanced") }
+    }
+}
+
+// Chirp 3 on one Google account (Marko, 23.12.2026), the same words as Vox v104. [tick] changes when keys were imported.
+@Composable
+private fun ChirpLock(tick: Int) {
+    val c = LocalContext.current
+    var locked by remember { mutableStateOf(ChirpAccounts.locked(c)) }
+    var picked by remember { mutableStateOf(ChirpAccounts.picked(c)) }
+    val options = remember(tick) { ChirpAccounts.options(c) }
+    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                Text("Chirp 3", style = MaterialTheme.typography.labelMedium, color = dev.patrickgold.florisboard.dictate.ui.MaDefaultEngineOrange)
+                Text("Lock to one account", style = MaterialTheme.typography.bodyLarge)
+                Text(
+                    "On: Chirp 3 uses only the account below. Off: it goes on to the next account when one is used up.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(
+                checked = locked, onCheckedChange = { ChirpAccounts.setLocked(c, it); locked = ChirpAccounts.locked(c) },
+                colors = SwitchDefaults.colors(
+                    checkedTrackColor = MaHost.SwitchOn, checkedThumbColor = Color.White,
+                    uncheckedTrackColor = Color.White, uncheckedThumbColor = MaHost.Muted, uncheckedBorderColor = MaHost.Muted,
+                ),
+            )
+        }
+        for (o in options) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth().clickable(enabled = o.usable) { ChirpAccounts.setPicked(c, o.project); picked = ChirpAccounts.picked(c) },
+            ) {
+                RadioButton(selected = o.project == picked, onClick = null, enabled = o.usable, modifier = Modifier.size(36.dp))
+                Text(
+                    o.text, style = MaterialTheme.typography.bodyMedium,
+                    color = if (o.usable) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        Text(
+            remember(tick, locked, picked) { ChirpAccounts.line(c) },
+            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }

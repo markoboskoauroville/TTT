@@ -300,27 +300,31 @@ object EngineAdapters {
     }
 
     /**
-     * Chirp 3 (Google Speech v2) with up to three service accounts in one ring ([ChirpKeys]): a refused or used-up account
-     * hands over to the next. A file that was used last time and is gone is said in the status line.
+     * Chirp 3 (Google Speech v2) with the accounts [ChirpAccounts] opens: locked = the picked one only; not locked, a refused or
+     * used-up account hands over to the next. A file that was used last time and is gone is said in the status line.
      */
     private suspend fun googleChirp(c: Context, wav: File, lang: String): String {
-        val acc = withContext(Dispatchers.IO) { ChirpKeys.accounts(c) }
-        if (acc.isEmpty()) throw EngineFailure(FailKind.NOT_CONFIGURED, "no Google key file in Download/API")
+        val sec = ClipBuffer.seconds(wav)
+        val acc = withContext(Dispatchers.IO) { ChirpAccounts.open(c, sec).take(ChirpKeys.MAX) }
+        if (acc.isEmpty()) throw EngineFailure(FailKind.NOT_CONFIGURED, ChirpAccounts.why(c, sec))
         val next = acc.getOrElse(KeyRing.cursor(c, "google_chirp")) { acc[0] }.file
-        ChirpKeys.missingNote(ChirpKeys.lastFile(c), acc.map { it.file }, next)?.let {
+        ChirpKeys.missingNote(ChirpKeys.lastFile(c), ChirpKeys.found(c).map { it.file }, next)?.let {
             android.util.Log.i("TTT-KEY", "chirp_3 $it")
             KeyRing.statusSink?.invoke("Chirp 3: $it")
         }
-        return KeyRing.run(c, "google_chirp", "Chirp 3 key") { line ->
-            val file = acc.firstOrNull { it.line == line }?.file ?: ChirpKeys.IMPORTED
+        return KeyRing.run(c, "google_chirp", "Chirp 3 key", lines = acc.map { it.line }) { line ->
+            val a = acc.first { it.line == line }
+            val file = a.file
+            // Counted before it goes; the lock may have changed since the list was made: then nothing is sent.
+            if (!ChirpAccounts.reserve(c, a.project, sec)) throw EngineFailure(FailKind.NOT_CONFIGURED, ChirpAccounts.why(c, sec))
             val t0 = System.currentTimeMillis()
             try {
                 val text = chirpWith(JSONObject(line), wav, lang)
-                android.util.Log.i("TTT-KEY", "chirp_3 ${gLang(lang)} key file $file: ok, ${System.currentTimeMillis() - t0} ms")
+                android.util.Log.i("TTT-KEY", "chirp_3 ${gLang(lang)} project ${a.project} key file $file: ok, ${System.currentTimeMillis() - t0} ms")
                 ChirpKeys.setLastFile(c, file)
                 text
             } catch (f: EngineFailure) {
-                android.util.Log.i("TTT-KEY", "chirp_3 ${gLang(lang)} key file $file: ${f.kind} ${f.message?.take(30)}")
+                android.util.Log.i("TTT-KEY", "chirp_3 ${gLang(lang)} project ${a.project} key file $file: ${f.kind} ${f.message?.take(30)}")
                 throw f
             }
         }

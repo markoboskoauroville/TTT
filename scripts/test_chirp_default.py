@@ -49,7 +49,7 @@ check("the measured fast address", "eu-speech.googleapis.com" in adapt and "us-s
 check("the log names engine and file", bool(re.search(r'Log\.i\("TTT-KEY", "chirp_3 ', adapt)))
 check("long takes are cut", "ChirpKeys.cuts" in adapt)
 check("a missing file is said", "missingNote" in adapt)
-check("no key anywhere: the folder is named", "Download/API" in chain)
+check("no key anywhere: the folder is named", "ChirpAccounts.why(" in chain and "no Google key file in Download/API" in code(ENG / "ChirpAccounts.kt"))
 check("three accounts never go to Frankfurt's one-account ring", '"google_chirp"' not in relay.split("fun handles")[0] and 'id != "google_chirp"' in relay)
 check("Chirp never falls to the old AssemblyAI path", "engSelected == dev.patrickgold.florisboard.dictate.engines.EngineCatalog.DEFAULT" in ctl)
 for name, s in (("panel", row), ("settings", screen)):

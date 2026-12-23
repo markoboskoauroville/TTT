@@ -56,6 +56,8 @@ object MaHost {
     val RingRecord = MaRecordOutline
     val RingRecordLive = MaRecordOutlineLive
     val RingOn = Color(0xFF6FA85A)
+    /** A settings switch: on is green, off is white (Marko's rule for every app). */
+    val SwitchOn = Color(0xFF33D17A)
     val RingSwitch = Color(0xFFF2DDB4).copy(alpha = 0.55f)
     /** Destructive actions: the record red, text in the light red. */
     val Danger = MaRecordRed

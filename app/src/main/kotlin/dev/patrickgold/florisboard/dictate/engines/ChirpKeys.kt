@@ -27,16 +27,16 @@ object ChirpKeys {
     /** Google's one-request door takes audio under a minute; Vox cuts at 50 s too. */
     const val MAX_SECONDS = 50
 
-    /** [who] is the account (its e-mail): the same account in two files counts once. */
-    data class Account(val file: String, val who: String, val line: String)
+    /** [who] is the account (its e-mail): the same account in two files counts once. [project] is the name shown. */
+    data class Account(val file: String, val who: String, val line: String, val project: String = "")
 
     const val IMPORTED = "imported key"
 
     fun folder(): File = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "API")
 
-    /** Pure: sorted by file name, one per account, [MAX] at most; [stored] (the picker's) after the files. */
-    fun choose(files: List<Account>, stored: List<Account>): List<Account> =
-        (files.sortedBy { it.file } + stored).distinctBy { it.who }.take(MAX)
+    /** Pure: sorted by file name, one per account, [max] at most; [stored] (the picker's) after the files. */
+    fun choose(files: List<Account>, stored: List<Account>, max: Int = MAX): List<Account> =
+        (files.sortedBy { it.file } + stored).distinctBy { it.who }.take(max)
 
     /** Pure: what to say when the file used last time is no longer there; null when nothing is missing. */
     fun missingNote(last: String?, now: List<String>, next: String): String? =
@@ -71,7 +71,8 @@ object ChirpKeys {
 
     private fun account(file: String, text: String): Account? {
         val line = KeyText.serviceAccount(text) ?: return null
-        return Account(file, runCatching { JSONObject(line).getString("client_email") }.getOrNull() ?: return null, line)
+        val j = runCatching { JSONObject(line) }.getOrNull() ?: return null
+        return Account(file, j.optString("client_email").ifEmpty { return null }, line, j.optString("project_id"))
     }
 
     private var seen = ""
@@ -89,11 +90,12 @@ object ChirpKeys {
         held
     }.getOrDefault(emptyList())
 
-    fun accounts(c: Context): List<Account> =
-        choose(fromFolder(), EngineKeys.ownLines(c, "google_chirp").mapNotNull { account(IMPORTED, it) })
+    /** Every account there is, the kept out ones too: for the picker and the key tests, never for a request. */
+    fun found(c: Context): List<Account> =
+        choose(fromFolder(), EngineKeys.ownLines(c, "google_chirp").mapNotNull { account(IMPORTED, it) }, Int.MAX_VALUE)
 
-    /** One JSON line per account: what [KeyRing] turns. */
-    fun lines(c: Context): List<String> = accounts(c).map { it.line }
+    /** One JSON line per account a request may use now ([ChirpAccounts]: the lock, the kept out ones, the monthly stop). */
+    fun lines(c: Context): List<String> = ChirpAccounts.open(c).take(MAX).map { it.line }
 
     private fun p(c: Context) = c.applicationContext.getSharedPreferences("ttt_engines", Context.MODE_PRIVATE)
     fun lastFile(c: Context): String? = p(c).getString("chirp_last_file", null)

@@ -62,4 +62,39 @@ class ChirpKeysTest {
         assertEquals("google_chirp", EngineCatalog.defaultOrder("en").first())
         assertEquals("google_chirp", EngineCatalog.defaultOrder("hr").first())
     }
+
+    // ---- TT3 (23.12.2026): the lock to one account; the same cases as Vox v104's self tests
+
+    private val sent = HashMap<String, Double>()
+    private fun open(locked: Boolean, picked: String = "vox-chirp-2", found: Set<String> = setOf("vox-chirp", "vox-chirp-2", "vox-chirp-3"), seconds: Double = 1800.0) =
+        ChirpAccounts.order(locked, picked, listOf("vox-chirp-2", "vox-chirp"), listOf("vox-chirp-2"), found, seconds, { sent[it] ?: 0.0 })
+    private fun send(locked: Boolean, picked: String = "vox-chirp-2"): String? =
+        open(locked, picked).firstOrNull()?.also { sent[it] = (sent[it] ?: 0.0) + 1800.0 }
+
+    @Test
+    fun `locked on the trial account - three requests all go there, no stop, files 1 and 3 present`() {
+        assertEquals(listOf<String?>("vox-chirp-2", "vox-chirp-2", "vox-chirp-2"), List(3) { send(true) })
+        assertEquals(listOf("vox-chirp-2"), open(true))
+    }
+
+    @Test
+    fun `not locked - after a refusal the next account, never the third`() {
+        assertEquals(listOf("vox-chirp-2", "vox-chirp"), open(false))
+    }
+
+    @Test
+    fun `not locked - at the monthly stop the next account, then none`() {
+        assertEquals(listOf("vox-chirp-2", "vox-chirp", null), List(3) { send(false) })
+    }
+
+    @Test
+    fun `locked on an account without credit - its stop stays and no other account`() {
+        assertEquals(listOf("vox-chirp", null), List(2) { send(true, "vox-chirp") })
+    }
+
+    @Test
+    fun `a kept out account is never used, and a missing file opens no other`() {
+        assertEquals(emptyList(), open(true, "vox-chirp-3"))
+        assertEquals(emptyList(), open(true, found = setOf("vox-chirp", "vox-chirp-3")))
+    }
 }
