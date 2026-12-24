@@ -320,7 +320,7 @@ object EngineAdapters {
             if (!ChirpAccounts.reserve(c, a.project, sec)) throw EngineFailure(FailKind.NOT_CONFIGURED, ChirpAccounts.why(c, sec))
             val t0 = System.currentTimeMillis()
             try {
-                val text = chirpWith(JSONObject(line), wav, lang)
+                val text = chirpWith(JSONObject(line), wav, lang) { ChirpAccounts.reserve(c, a.project, sec) }
                 android.util.Log.i("TTT-KEY", "chirp_3 ${gLang(lang)} project ${a.project} key file $file: ok, ${System.currentTimeMillis() - t0} ms")
                 ChirpKeys.setLastFile(c, file)
                 text
@@ -332,11 +332,11 @@ object EngineAdapters {
     }
 
     /** The whole take with one account; over [ChirpKeys.MAX_SECONDS] in overlapping pieces cut at quiet places, sent side by side, joined with [TakeCut]. */
-    private suspend fun chirpWith(account: JSONObject, wav: File, lang: String): String {
+    private suspend fun chirpWith(account: JSONObject, wav: File, lang: String, again: () -> Boolean): String {
         val project = account.optString("project_id").ifEmpty { throw EngineFailure(FailKind.AUTH, "no project id") }
         val tok = googleToken(account)
         val bytes = withContext(Dispatchers.IO) { wav.readBytes() }
-        if (ClipBuffer.seconds(wav) <= ChirpKeys.MAX_SECONDS) return chirpPiece(project, tok, bytes, lang)
+        if (ClipBuffer.seconds(wav) <= ChirpKeys.MAX_SECONDS) return chirpPiece(project, tok, bytes, lang, again)
         val head = java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN)
         val rate = head.getInt(24)
         val pcm = ShortArray((bytes.size - 44) / 2)
@@ -344,7 +344,7 @@ object EngineAdapters {
         head.asShortBuffer().get(pcm)
         val pieces = TakeCut.pieces(pcm, rate, ChirpKeys.MAX_SECONDS)
         return TakeCut.join(kotlinx.coroutines.coroutineScope {
-            pieces.map { r -> async { chirpPiece(project, tok, wavOf(pcm, r, rate), lang) } }.awaitAll()
+            pieces.map { r -> async { chirpPiece(project, tok, wavOf(pcm, r, rate), lang, again) } }.awaitAll()
         })
     }
 
@@ -358,30 +358,42 @@ object EngineAdapters {
         return b.array()
     }
 
-    /** One request. The "eu" door, as Vox v98: measured a third faster than "us" from Zagreb (CS1, 22.12.2026), same words. */
-    private suspend fun chirpPiece(project: String, tok: String, wav: ByteArray, lang: String): String {
+    /**
+     * One piece. Numbers read with pauses come back written together ([TakeCut.glued]): then, and only then, the piece is asked
+     * for once more with the words' times and put apart. [again] counts those minutes and may refuse; no second answer within
+     * 8 s = the first one stands.
+     */
+    private suspend fun chirpPiece(project: String, tok: String, wav: ByteArray, lang: String, again: () -> Boolean): String {
+        val first = chirpAsk(project, tok, wav, lang, times = false)
+        val plain = first.joinToString(" ") { it.optString("transcript") }.trim()
+        if (plain.none { it.isDigit() } || wav.size < 46) return plain
+        val rate = java.nio.ByteBuffer.wrap(wav).order(java.nio.ByteOrder.LITTLE_ENDIAN).getInt(24)
+        val x = withContext(Dispatchers.Default) { TakeCut.samples(wav) }
+        if (!TakeCut.glued(plain, TakeCut.spoken(x, rate)) || !again()) return plain
+        val timed = try {
+            kotlinx.coroutines.withTimeoutOrNull(8_000) { chirpAsk(project, tok, wav, lang, times = true) }
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null } ?: return plain
+        val words = timed.flatMap { alt ->
+            val w = alt.optJSONArray("words") ?: JSONArray()
+            (0 until w.length()).map { i ->
+                val o = w.getJSONObject(i)
+                fun at(k: String) = o.optString(k).removeSuffix("s").toDoubleOrNull() ?: 0.0
+                TakeCut.Heard(o.optString("word"), at("startOffset"), at("endOffset"))
+            }
+        }
+        return TakeCut.spaced(words, x, rate).ifBlank { plain }
+    }
+
+    /** One request, its best alternatives. The "eu" door, as Vox v98: measured a third faster than "us" from Zagreb (CS1, 22.12.2026), same words. */
+    private suspend fun chirpAsk(project: String, tok: String, wav: ByteArray, lang: String, times: Boolean): List<JSONObject> {
         val b64 = withContext(Dispatchers.IO) { Base64.encodeToString(wav, Base64.NO_WRAP) }
         val cfg = JSONObject().put("autoDecodingConfig", JSONObject()).put("languageCodes", JSONArray().put(gLang(lang))).put("model", "chirp_3")
-            .put("features", JSONObject().put("enableWordTimeOffsets", true)) // numbers stay apart, see TakeCut.spaced
+        if (times) cfg.put("features", JSONObject().put("enableWordTimeOffsets", true))
         val body = JSONObject().put("config", cfg).put("content", b64)
         val req = Request.Builder().url("https://eu-speech.googleapis.com/v2/projects/$project/locations/eu/recognizers/_:recognize")
             .header("Authorization", "Bearer $tok").post(body.toString().toRequestBody(JSONT)).build()
-        val res = JSONObject(send(req)).optJSONArray("results") ?: return ""
-        // Bytes a second stand at 28 in the header; an unreadable one drops no word.
-        val perSecond = if (wav.size > 44) java.nio.ByteBuffer.wrap(wav).order(java.nio.ByteOrder.LITTLE_ENDIAN).getInt(28) else 0
-        val seconds = if (perSecond > 0) (wav.size - 44).toDouble() / perSecond else Double.MAX_VALUE
-        return (0 until res.length()).joinToString(" ") {
-            val alt = res.getJSONObject(it).optJSONArray("alternatives")?.optJSONObject(0)
-            val words = alt?.optJSONArray("words")
-            if (words == null || words.length() == 0) return@joinToString alt?.optString("transcript").orEmpty()
-            TakeCut.spaced(
-                (0 until words.length()).map { i ->
-                    val w = words.getJSONObject(i)
-                    TakeCut.Heard(w.optString("word"), w.optString("startOffset").removeSuffix("s").toDoubleOrNull() ?: 0.0)
-                },
-                seconds,
-            )
-        }.trim()
+        val res = JSONObject(send(req)).optJSONArray("results") ?: return emptyList()
+        return (0 until res.length()).mapNotNull { res.getJSONObject(it).optJSONArray("alternatives")?.optJSONObject(0) }
     }
 
     // ------------------------------------------------------------------ cloud, upload then poll

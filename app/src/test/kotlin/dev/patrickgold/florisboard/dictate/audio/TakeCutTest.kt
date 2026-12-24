@@ -32,7 +32,7 @@ class TakeCutTest {
         val x = pcm("${lang}_pauses").let { p -> FloatArray(p.size) { p[it] / 32768f } }
         val rows = File(clips, "${lang}_pauses.marks").readLines().filter { it.isNotBlank() }.map { it.split(" ", limit = 4) }
         val speech = rows.filter { it[0] == "vad" }.map { it[1].toInt() until it[2].toInt() }
-        val kept = TakeCut.kept(x, speech, rate, 700 * rate / 1000, 200 * rate / 1000)
+        val kept = TakeCut.kept(x, speech, rate, 700 * rate / 1000, 125 * rate / 1000)
         val words = rows.filter { it[0] == "word" }
         assertEquals(14, words.size)
         val have = BooleanArray(x.size)
@@ -80,11 +80,36 @@ class TakeCutTest {
         assertEquals("vidimo se u \u0161est", TakeCut.join(listOf("vidimo se u", "imo se u \u0160est".lowercase())))
     }
 
+    /** Sounds of 0.3 s with [pause] between them, in a silent room. */
+    private fun beeps(n: Int, pause: Double): FloatArray {
+        val one = (0.3 + pause) * rate
+        return FloatArray((n * one).toInt()) { if (it % one < 0.3 * rate) 0.3f else 0f }
+    }
+
     @Test
-    fun `numbers read with pauses stand apart, and a word after the end of the sound goes`() {
-        val w = listOf("1" to 0.0, "2" to 1.3, "4" to 2.4, "6" to 3.7, "7" to 4.8, "A" to 15.5).map { TakeCut.Heard(it.first, it.second) }
-        assertEquals("1 2 4 6 7", TakeCut.spaced(w, 6.0))
-        assertEquals("Dobar dan.", TakeCut.spaced(listOf(TakeCut.Heard("Dobar ", 0.0), TakeCut.Heard("dan.", 0.4)), Double.MAX_VALUE))
+    fun `numbers written together are noticed, a year, an amount said at once and plain words are not`() {
+        assertTrue(TakeCut.glued("12467", 5))
+        assertTrue(TakeCut.glued("5/12/7/30/2026.", 5))
+        assertTrue(TakeCut.glued("Nazovi me na 567 sutra.", 5))
+        assertTrue(TakeCut.glued("25 32 41", 6))
+        for ((t, n) in listOf("1 2 3 4 5 6 7" to 7, "2026" to 1, "Bilo je to 2026." to 3, "150" to 1, "Dobar dan svima" to 5, "Leave by 10:00 please" to 3))
+            assertEquals(false, TakeCut.glued(t, n), t)
+    }
+
+    @Test
+    fun `the pause always means space`() {
+        val x = beeps(4, 0.4)
+        val end = x.size / rate.toDouble()
+        assertEquals(4, TakeCut.spoken(x, rate))
+        assertEquals("4 5 9 8.", TakeCut.spaced(listOf(TakeCut.Heard("4598.", 0.0, end)), x, rate))
+        assertEquals("5 12 7 30", TakeCut.spaced(listOf(TakeCut.Heard("5/12/7/30", 0.0, end)), x, rate))
+        assertEquals("4 5 98", TakeCut.spaced(listOf(TakeCut.Heard("4", 0.0, 0.3), TakeCut.Heard("5", 0.7, 1.0), TakeCut.Heard("98", 1.4, 1.7)), x, rate))
+    }
+
+    @Test
+    fun `a number said in one breath stays whole, and a word after the end of the sound goes`() {
+        val x = beeps(1, 0.0)
+        assertEquals("150 ljudi", TakeCut.spaced(listOf(TakeCut.Heard("150", 0.0, 0.2), TakeCut.Heard("ljudi", 0.2, 0.3), TakeCut.Heard("A", 15.5, 15.6)), x, rate))
     }
 
     @Test

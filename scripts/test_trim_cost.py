@@ -18,7 +18,7 @@ SRC = ROOT / "app/src/main/kotlin/dev/patrickgold/florisboard"
 
 failures: list[str] = []
 checks = 0
-MAX_MS, KEEP_MS = 700, 400  # 400 since TO1 (24.12.2026): 200 ms on each side of a cut
+MAX_MS, KEEP_MS = 700, 250
 
 
 def check(name: str, ok: bool, detail: str = "") -> None:

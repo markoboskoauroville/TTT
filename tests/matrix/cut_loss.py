@@ -135,7 +135,7 @@ def sounds(x, a, b):
     return [(a + i * step, a + j * step) for i, j in out if j - i >= 2]
 
 
-def trim_new(x, segs, max_ms=700, pad_ms=200):
+def trim_new(x, segs, max_ms=700, pad_ms=125):
     """Every sound is kept with pad_ms on both sides; only what is left between them, and is long, goes."""
     mx, pad, n = max_ms * SR // 1000, pad_ms * SR // 1000, len(x)
     loud, cur = [], 0
@@ -202,6 +202,36 @@ def join(texts, most=25):
     return " ".join(out)
 
 
+def spoken(x, a=0, b=None):
+    """How many sounds with a pause of a quarter of a second or more between them: twin of TakeCut.spoken."""
+    n, last = 0, -SR
+    for i, j in sounds(x, 0, len(x)):
+        if j <= a or (b is not None and i >= b): continue
+        if n == 0 or i - last >= SR // 4: n += 1
+        last = j
+    return n
+
+
+def glued(text, n):
+    """Does the answer look like numbers written together? n = spoken() of the take. Twin of TakeCut.glued."""
+    w = [re.sub(r"^\W+|\W+$", "", q) for q in text.split()]
+    if any(re.search(r"\d/\d", q) or (re.fullmatch(r"\d{3,}", q) and not re.fullmatch(r"(19|20)\d\d", q)) for q in w): return n > 1
+    d = sum(q[:1].isdigit() for q in w)
+    return d > 0 and d * 2 >= len(w) and n > len(w)
+
+
+def spaced(words, x):
+    """words = (word, start, end): twin of TakeCut.spaced."""
+    out = []
+    for w, a, b in words:
+        if a * SR >= len(x): continue
+        core = w.strip(".,;:!?")
+        parts = list(core) if core.isdigit() else re.split("[/:]", core) if re.fullmatch(r"[\d/:]+", core) else []
+        if len(parts) > 1 and spoken(x, int(a * SR), int(b * SR)) == len(parts): w = w.replace(core, " ".join(parts))
+        out.append(w)
+    return " ".join(out)
+
+
 def norm(t): return re.sub(r"[^\w ]", " ", t.lower()).split()
 
 
@@ -223,15 +253,21 @@ class Chirp:
         self.c = service_account.Credentials.from_service_account_file(self.KEY, scopes=["https://www.googleapis.com/auth/cloud-platform"])
         assert self.c.project_id == "vox-chirp-2"
         self.c.refresh(Request())
-    def one(self, x, lang):
+    def ask(self, x, lang, times):
         with tempfile.NamedTemporaryFile(suffix=".wav") as t:
             write(t.name, x); s = base64.b64encode(open(t.name, "rb").read()).decode()
+        cfg = {"autoDecodingConfig": {}, "languageCodes": [{"hr": "hr-HR", "en": "en-US"}[lang]], "model": "chirp_3"}
+        if times: cfg["features"] = {"enableWordTimeOffsets": True}
         r = self.rq.post("https://eu-speech.googleapis.com/v2/projects/vox-chirp-2/locations/eu/recognizers/_:recognize", timeout=120,
-                         headers={"Authorization": "Bearer " + self.c.token},
-                         json={"config": {"autoDecodingConfig": {}, "languageCodes": [{"hr": "hr-HR", "en": "en-US"}[lang]], "model": "chirp_3", "features": {"enableWordTimeOffsets": True}}, "content": s})
+                         headers={"Authorization": "Bearer " + self.c.token}, json={"config": cfg, "content": s})
         r.raise_for_status()
-        words = [w for q in r.json().get("results", []) if q.get("alternatives") for w in q["alternatives"][0].get("words", [])]
-        return " ".join(w["word"] for w in words if float(w.get("startOffset", "0s")[:-1]) < len(x) / SR)  # TakeCut.spaced
+        return [q["alternatives"][0] for q in r.json().get("results", []) if q.get("alternatives")]
+    def one(self, x, lang):
+        """As EngineAdapters.chirpPiece: asked again with word times only when numbers look written together."""
+        plain = " ".join(q.get("transcript", "") for q in self.ask(x, lang, False)).strip()
+        if not glued(plain, spoken(x)): return plain
+        at = lambda w, k: float(w.get(k, "0s")[:-1])
+        return spaced([(w["word"], at(w, "startOffset"), at(w, "endOffset")) for q in self.ask(x, lang, True) for w in q.get("words", [])], x) or plain
     def many(self, xs, lang):
         t = time.time()
         with ThreadPoolExecutor(8) as p: out = list(p.map(lambda x: self.one(x, lang), xs))
@@ -250,7 +286,7 @@ def measure(names):
         segs = segments(x)
         print(f"\n== {n} {len(x)/SR:.1f} s, speech found:", " ".join(f"{a/SR:.2f}-{b/SR:.2f}" for a, b in segs))
         ways = {"whole": x, "trimmed as 740": take(x, trim_old(x, segs)),
-                **{f"now, margin {m}": take(x, trim_new(x, segs, pad_ms=m)) for m in (200,)}}
+                **{f"now, margin {m}": take(x, trim_new(x, segs, pad_ms=m)) for m in (125,)}}
         for k, y in ways.items():
             for _ in range(2):
                 got, sec = ch.many([y[a:b] for a, b in cuts_old(y)], lang)
