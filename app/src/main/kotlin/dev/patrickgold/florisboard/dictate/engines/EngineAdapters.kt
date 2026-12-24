@@ -362,12 +362,25 @@ object EngineAdapters {
     private suspend fun chirpPiece(project: String, tok: String, wav: ByteArray, lang: String): String {
         val b64 = withContext(Dispatchers.IO) { Base64.encodeToString(wav, Base64.NO_WRAP) }
         val cfg = JSONObject().put("autoDecodingConfig", JSONObject()).put("languageCodes", JSONArray().put(gLang(lang))).put("model", "chirp_3")
+            .put("features", JSONObject().put("enableWordTimeOffsets", true)) // numbers stay apart, see TakeCut.spaced
         val body = JSONObject().put("config", cfg).put("content", b64)
         val req = Request.Builder().url("https://eu-speech.googleapis.com/v2/projects/$project/locations/eu/recognizers/_:recognize")
             .header("Authorization", "Bearer $tok").post(body.toString().toRequestBody(JSONT)).build()
         val res = JSONObject(send(req)).optJSONArray("results") ?: return ""
+        // Bytes a second stand at 28 in the header; an unreadable one drops no word.
+        val perSecond = if (wav.size > 44) java.nio.ByteBuffer.wrap(wav).order(java.nio.ByteOrder.LITTLE_ENDIAN).getInt(28) else 0
+        val seconds = if (perSecond > 0) (wav.size - 44).toDouble() / perSecond else Double.MAX_VALUE
         return (0 until res.length()).joinToString(" ") {
-            res.getJSONObject(it).optJSONArray("alternatives")?.optJSONObject(0)?.optString("transcript").orEmpty()
+            val alt = res.getJSONObject(it).optJSONArray("alternatives")?.optJSONObject(0)
+            val words = alt?.optJSONArray("words")
+            if (words == null || words.length() == 0) return@joinToString alt?.optString("transcript").orEmpty()
+            TakeCut.spaced(
+                (0 until words.length()).map { i ->
+                    val w = words.getJSONObject(i)
+                    TakeCut.Heard(w.optString("word"), w.optString("startOffset").removeSuffix("s").toDoubleOrNull() ?: 0.0)
+                },
+                seconds,
+            )
         }.trim()
     }
 

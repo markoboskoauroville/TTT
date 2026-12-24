@@ -118,6 +118,17 @@ object TakeCut {
         return out
     }
 
+    /** One word of Chirp's answer and the second it starts at. */
+    data class Heard(val word: String, val start: Double)
+
+    /**
+     * The text of one answer, from its words, each with a space before it. Chirp's own transcript writes numbers read one by one
+     * with pauses as one ("12467", "5/12/7/30/2026"); asked for the words' times it keeps them apart (Marko, 24.12.2026: "the
+     * pause always means space"). A word that starts after the end of the sound was never spoken and is dropped.
+     */
+    fun spaced(words: List<Heard>, seconds: Double): String =
+        words.filter { it.start < seconds && it.word.isNotBlank() }.joinToString(" ") { it.word.trim() }
+
     /** A word as it is compared: no capitals, no punctuation; Chirp writes the same hour as "10:00" and as "10". */
     private fun key(w: String) = w.replace(":00", "").lowercase().filter { it.isLetterOrDigit() }
 

@@ -26,6 +26,13 @@ TAKES = {
 }
 
 
+# Numbers read one after another with pauses (Marko, 24.12.2026 09:16: "the pause always means space").
+for _l, _v, _w in (("hr", "Lana", "dvanaest|sedam|trideset pet|osam|četrdeset dva|tri|devetnaest|pet"),
+                   ("en", "Daniel", "twelve|seven|thirty five|eight|forty two|three|nineteen|five")):
+    TAKES[_l + "_numbers"] = (_v, [(w, .8, 1.0) for w in _w.split("|")])
+TAKES = {k if "_" in k else k + "_pauses": v for k, v in TAKES.items()}
+
+
 def read(p):
     with wave.open(p) as w:
         assert w.getnchannels() == 1 and w.getsampwidth() == 2
@@ -44,7 +51,7 @@ def write(p, x):
 
 def make():
     rng = np.random.default_rng(24)
-    for lang, (voice, parts) in TAKES.items():
+    for name, (voice, parts) in TAKES.items():
         out, marks = [np.zeros(SR // 2)], []
         for words, level, pause in parts:
             with tempfile.TemporaryDirectory() as d:
@@ -58,11 +65,34 @@ def make():
         x = np.concatenate(out)
         noise = np.convolve(rng.normal(0, 1, len(x)), np.ones(8) / 8, "same")
         x = x + noise / noise.std() * 33  # room noise near -60 dBFS
-        write(f"{CLIPS}/{lang}_pauses.wav", np.clip(x, -32767, 32767))
-        open(f"{CLIPS}/{lang}_pauses.txt", "w").write(" ".join(p[0] for p in parts))
-        marks += [f"vad {a} {b}" for a, b in segments(read(f"{CLIPS}/{lang}_pauses.wav"))]
-        open(f"{CLIPS}/{lang}_pauses.marks", "w").write("\n".join(marks) + "\n")  # sample places, for TakeCutTest.kt
-        print(lang, round(len(x) / SR, 1), "s")
+        write(f"{CLIPS}/{name}.wav", np.clip(x, -32767, 32767))
+        open(f"{CLIPS}/{name}.txt", "w").write(" ".join(p[0] for p in parts))
+        marks += [f"vad {a} {b}" for a, b in segments(read(f"{CLIPS}/{name}.wav"))]
+        open(f"{CLIPS}/{name}.marks", "w").write("\n".join(marks) + "\n")  # sample places, for TakeCutTest.kt
+        print(name, round(len(x) / SR, 1), "s")
+
+
+# Number takes that Chirp glued before the fix: (voice, pause, words).
+NUMBERS = {"hr_digits": ("Lana", .7, "jedan dva tri četiri pet šest sedam".split()),
+           "hr_mix": ("Lana", 1.5, ["pet", "dvanaest", "sedam", "trideset", "dvije tisuće dvadeset šest"]),
+           "en_mix": ("Daniel", 1.5, ["five", "twelve", "seven", "thirty", "twenty twenty six"]),
+           "en_tens": ("Daniel", .3, "twenty five thirty two forty one".split())}
+
+
+def make_numbers():
+    rng = np.random.default_rng(3)
+    for name, (voice, pause, ws) in NUMBERS.items():
+        out = [np.zeros(4000)]
+        for w in ws:
+            with tempfile.TemporaryDirectory() as d:
+                a, b = d + "/a.aiff", d + "/b.wav"
+                subprocess.run(["say", "-v", voice, "-o", a, w], check=True)
+                subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-i", a, "-ac", "1", "-ar", str(SR), "-c:a", "pcm_s16le", b], check=True)
+                y = read(b); on = np.flatnonzero(np.abs(y) > 200)
+                out += [y[on[0]:on[-1]] * .5, np.zeros(int(pause * SR))]
+        x = np.concatenate(out)
+        write(f"{CLIPS}/{name}.wav", x + rng.normal(0, 33, len(x)))
+        open(f"{CLIPS}/{name}.txt", "w").write(" ".join(ws))
 
 
 def segments(x):
@@ -198,9 +228,10 @@ class Chirp:
             write(t.name, x); s = base64.b64encode(open(t.name, "rb").read()).decode()
         r = self.rq.post("https://eu-speech.googleapis.com/v2/projects/vox-chirp-2/locations/eu/recognizers/_:recognize", timeout=120,
                          headers={"Authorization": "Bearer " + self.c.token},
-                         json={"config": {"autoDecodingConfig": {}, "languageCodes": [{"hr": "hr-HR", "en": "en-US"}[lang]], "model": "chirp_3"}, "content": s})
+                         json={"config": {"autoDecodingConfig": {}, "languageCodes": [{"hr": "hr-HR", "en": "en-US"}[lang]], "model": "chirp_3", "features": {"enableWordTimeOffsets": True}}, "content": s})
         r.raise_for_status()
-        return " ".join(q["alternatives"][0].get("transcript", "") for q in r.json().get("results", []) if q.get("alternatives")).strip()
+        words = [w for q in r.json().get("results", []) if q.get("alternatives") for w in q["alternatives"][0].get("words", [])]
+        return " ".join(w["word"] for w in words if float(w.get("startOffset", "0s")[:-1]) < len(x) / SR)  # TakeCut.spaced
     def many(self, xs, lang):
         t = time.time()
         with ThreadPoolExecutor(8) as p: out = list(p.map(lambda x: self.one(x, lang), xs))
@@ -242,5 +273,5 @@ def seams(max_s):
 
 if __name__ == "__main__":
     if sys.argv[1:2] == ["seams"]: seams(int(sys.argv[2])); sys.exit()
-    if sys.argv[1:2] == ["make"]: make()
+    if sys.argv[1:2] == ["make"]: make(); make_numbers()
     else: measure(sys.argv[2:] or ["hr_pauses", "en_pauses"])

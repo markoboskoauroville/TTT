@@ -862,3 +862,9 @@ voices. Stopped here: a further build plus a full suite (~1 h) would not finish 
 > "Seems like our TTT using chirp you build algorithm to send on every break the sentence for transcription with speed is up. Yes, speed is good, but it cuts out my words. That is crazy. You need to make overlaps when cutting. You cut and then in next go you cut little bit before and then if words are repeating you remove them."
 
 **Status (24.12.2026):** built, see the top of TAKEOVER.md.
+
+## 24.12.2026 09:16: a pause between numbers is a space (TO1, same version)
+
+> "Please fix the bug in TTT on both platform Android and where this is called vox to text. When I read numbers, I pause, I read next number, I pause, I read next number. What is typed is all numbers without any spaces in between. The pause always means space."
+
+**Status (24.12.2026):** in the same build as the overlap, see the top of TAKEOVER.md. Vox is another worker's.

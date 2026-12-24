@@ -25,5 +25,6 @@ j = c.join
 for got, want in ((["a b c d", "c d e"], "a b c d e"), (["je da da", "da ne"], "je da da ne"), (["proba Dragi Ivane", "Dragi Ivane, proba je"], "proba Dragi Ivane, proba je"),
                   (["one two", "three"], "one two three"), (["to the hou", "to the house now"], "to the house now"), (["", "x"], "x"), (["leave by 10:00.", "by 10. The drive"], "leave by 10:00. The drive")):
     if j(got).replace(",", "") != want.replace(",", ""): bad.append(f"join {got} -> {j(got)}")
+if "enableWordTimeOffsets" not in adapt or "TakeCut.spaced(" not in adapt: bad.append("numbers read with pauses are typed glued")
 print("RED:" if bad else "GREEN", *bad, sep="\n  " if bad else " ")
 sys.exit(bool(bad))

@@ -81,6 +81,13 @@ class TakeCutTest {
     }
 
     @Test
+    fun `numbers read with pauses stand apart, and a word after the end of the sound goes`() {
+        val w = listOf("1" to 0.0, "2" to 1.3, "4" to 2.4, "6" to 3.7, "7" to 4.8, "A" to 15.5).map { TakeCut.Heard(it.first, it.second) }
+        assertEquals("1 2 4 6 7", TakeCut.spaced(w, 6.0))
+        assertEquals("Dobar dan.", TakeCut.spaced(listOf(TakeCut.Heard("Dobar ", 0.0), TakeCut.Heard("dan.", 0.4)), Double.MAX_VALUE))
+    }
+
+    @Test
     fun `a word he said twice stays, and different texts are only put together`() {
         assertEquals("je da da ne", TakeCut.join(listOf("je da da", "da ne")))
         assertEquals("ne ne ne hvala", TakeCut.join(listOf("ne ne ne hvala")))
