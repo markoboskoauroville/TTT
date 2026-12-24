@@ -1464,6 +1464,17 @@ object DictateController {
     }
 
     /**
+     * The key's engine is one of Google's with its own keys here (EngineCatalog.OWN_PATH): it never takes the old AssemblyAI
+     * path, so a missing AssemblyAI key must not stop the take (TTG1, 25.12.2026: "No API key set" with two good Google keys).
+     */
+    private fun ownEngineReady(c: Context, sendEngine: String?): Boolean {
+        if (MaProviders.engineOverride != null) return false
+        val id = sendEngine ?: dev.patrickgold.florisboard.dictate.engines.EngineStore.selected(c, MaLanguage.active())
+        return id in dev.patrickgold.florisboard.dictate.engines.EngineCatalog.OWN_PATH &&
+            dev.patrickgold.florisboard.dictate.engines.EngineKeys.has(c, id)
+    }
+
+    /**
      * Starts a recording. [seedAccumulatedMs] pre-fills the elapsed timer (and the credited length) with
      * already-captured audio when continuing an interrupted recording, so the bar shows the running
      * total; it is 0 for a normal recording.
@@ -1492,7 +1503,7 @@ object DictateController {
         val missing = when (MaProviders.engineOverride) {
             MaProviders.ENGINE_LOCAL -> if (noLocalModel) R.string.dictate__error_no_local_model_before_recording else null
             MaProviders.ENGINE_ASSEMBLYAI -> if (noKey) R.string.dictate__error_no_key_before_recording else null
-            else -> if (noKey && noLocalModel) R.string.dictate__error_no_key_before_recording else null
+            else -> if (noKey && noLocalModel && !ownEngineReady(context.applicationContext, null)) R.string.dictate__error_no_key_before_recording else null
         }
         if (missing != null) {
             MaProviders.engineOverride = null
@@ -1925,7 +1936,7 @@ object DictateController {
             }
         }
 
-        if (apiKey.isBlank() && MaProviders.requiresKey(account)) {
+        if (apiKey.isBlank() && MaProviders.requiresKey(account) && !ownEngineReady(appContext, sendEngine)) {
             _state.value = UiState.Error(
                 message = context.getString(R.string.dictate__error_no_api_key),
                 kind = DictateApiException.Kind.INVALID_API_KEY,

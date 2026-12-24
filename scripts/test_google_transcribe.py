@@ -45,6 +45,8 @@ check("never to Frankfurt, which has other keys", 'id != "google_transcribe"' in
 check("selected where Chirp 3 is selected, once, only with a proven key",
       "adoptTranscribeDefault" in store and "adoptTranscribeDefault" in app and "transcribe_default_v1" in store)
 check("neither Google engine falls to the old AssemblyAI path", "EngineCatalog.OWN_PATH" in ctl and 'OWN_PATH = setOf(DEFAULT, "google_chirp")' in logic)
+check("an engine with its own keys needs no AssemblyAI key, at the start and at the send",
+      "private fun ownEngineReady" in ctl and ctl.count("!ownEngineReady(") == 2)
 check("no proven key is said by name", "GeminiFree.NONE" in chain)
 check("the proven keys are set over adb, counts only in the answer", '"dev.ttt.engines.GEMINI_FREE"' in jobs)
 
