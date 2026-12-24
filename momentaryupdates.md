@@ -873,4 +873,4 @@ voices. Stopped here: a further build plus a full suite (~1 h) would not finish 
 
 > "please add feature to TTT in every run to check if there is new version available and auto update"
 
-**Status (24.12.2026):** saved first.
+**Status (24.12.2026):** built in 746: every time the keyboard comes up and every time the settings open (network at most once in 10 minutes), no question. 747 is the bump that proves it.
