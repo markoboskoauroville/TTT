@@ -152,7 +152,7 @@ def cuts_new(x, max_s=50, overlap_s=3):
 def join(texts, most=25):
     """The words said twice at a seam are written once: the longest run ending a piece and starting the next."""
     out = []
-    key = lambda w: re.sub(r"[^\w]", "", w.lower())
+    key = lambda w: re.sub(r"[^\w]", "", w.replace(":00", "").lower())
     for t in texts:
         b = t.split()
         if not b: continue

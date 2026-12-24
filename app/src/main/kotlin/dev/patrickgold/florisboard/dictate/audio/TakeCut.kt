@@ -118,7 +118,8 @@ object TakeCut {
         return out
     }
 
-    private fun key(w: String) = w.lowercase().filter { it.isLetterOrDigit() }
+    /** A word as it is compared: no capitals, no punctuation; Chirp writes the same hour as "10:00" and as "10". */
+    private fun key(w: String) = w.replace(":00", "").lowercase().filter { it.isLetterOrDigit() }
 
     /**
      * The texts of overlapping [pieces], the words heard twice at a seam written once: the longest run that ends one text and

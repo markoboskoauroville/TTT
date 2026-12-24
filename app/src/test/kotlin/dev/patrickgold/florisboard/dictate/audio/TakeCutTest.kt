@@ -75,6 +75,7 @@ class TakeCutTest {
     fun `words heard twice at a seam are written once`() {
         assertEquals("a b c d e", TakeCut.join(listOf("a b c d", "c d e")))
         assertEquals("proba. Dragi Ivane proba je", TakeCut.join(listOf("proba. Dragi Ivane", "Dragi Ivane, proba je")))
+        assertEquals("leave by 10:00. The drive", TakeCut.join(listOf("leave by 10:00.", "by 10. The drive")))
         assertEquals("to the house now", TakeCut.join(listOf("to the hou", "to the house now")))
         assertEquals("vidimo se u \u0161est", TakeCut.join(listOf("vidimo se u", "imo se u \u0160est".lowercase())))
     }

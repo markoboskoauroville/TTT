@@ -23,7 +23,7 @@ for lang in ("hr", "en"):
 if "TakeCut.join(" not in adapt: bad.append("the pieces of a long take are joined without overlap")
 j = c.join
 for got, want in ((["a b c d", "c d e"], "a b c d e"), (["je da da", "da ne"], "je da da ne"), (["proba Dragi Ivane", "Dragi Ivane, proba je"], "proba Dragi Ivane, proba je"),
-                  (["one two", "three"], "one two three"), (["to the hou", "to the house now"], "to the house now"), (["", "x"], "x")):
+                  (["one two", "three"], "one two three"), (["to the hou", "to the house now"], "to the house now"), (["", "x"], "x"), (["leave by 10:00.", "by 10. The drive"], "leave by 10:00. The drive")):
     if j(got).replace(",", "") != want.replace(",", ""): bad.append(f"join {got} -> {j(got)}")
 print("RED:" if bad else "GREEN", *bad, sep="\n  " if bad else " ")
 sys.exit(bool(bad))
