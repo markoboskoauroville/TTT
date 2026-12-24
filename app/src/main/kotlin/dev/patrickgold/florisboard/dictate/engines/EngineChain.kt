@@ -121,6 +121,10 @@ object EngineChain {
                 onStatus("$letter \u00b7 $name: $why \u00b7 audio kept")
                 throw EngineGaveUp("$name: $why")
             }
+            if (first == "google_transcribe") {
+                onStatus("$letter \u00b7 $name: ${GeminiFree.NONE} \u00b7 audio kept")
+                throw EngineGaveUp("$name: ${GeminiFree.NONE}")
+            }
             onStatus("$letter \u00b7 $name is not set up on this phone" + if (FrankfurtRelay.handles(first)) " \u00b7 FRA on runs it in Frankfurt" else "")
             throw EngineGaveUp("$name is not set up on this phone (no key or model)" + if (FrankfurtRelay.handles(first)) "; with FRA on, Frankfurt runs it" else "")
         }

@@ -874,3 +874,9 @@ voices. Stopped here: a further build plus a full suite (~1 h) would not finish 
 > "please add feature to TTT in every run to check if there is new version available and auto update"
 
 **Status (24.12.2026):** built in 746: every time the keyboard comes up and every time the settings open (network at most once in 10 minutes), no question. 747 is the bump for the live test, which is NOT done yet (see the top of TAKEOVER.md).
+
+## 24.12.2026 21:38: Chirp out of use, the newest model in (TTG1)
+
+> "No need to test it. Just switch both of my app TTT and this app to Don't use chirp. Use the most more advanced model now because this is kind of annoying, so many mistakes."
+
+**Status (25.12.2026):** see the top of TAKEOVER.md.

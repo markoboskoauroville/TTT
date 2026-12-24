@@ -38,9 +38,17 @@ class ChirpKeysTest {
     }
 
     @Test
-    fun `Chirp is the default for both languages`() {
-        assertEquals("google_chirp", EngineCatalog.defaultOrder("en").first())
-        assertEquals("google_chirp", EngineCatalog.defaultOrder("hr").first())
+    fun `Gemini Transcribe 1 is the default for both languages, Chirp next`() {
+        for (l in listOf("en", "hr")) assertEquals(listOf(EngineCatalog.DEFAULT, "google_chirp"), EngineCatalog.defaultOrder(l).take(2))
+        assertEquals("google_transcribe", EngineCatalog.DEFAULT)
+    }
+
+    @Test
+    fun `only keys proven free tier, none named is none used`() {
+        val all = listOf("abc", "paid")
+        assertEquals("ba7816bf8f01cfea", GeminiFree.fingerprint("abc")) // SHA-256 test vector
+        assertEquals(listOf("abc"), GeminiFree.pick(all, setOf("ba7816bf8f01cfea")))
+        assertEquals(emptyList<String>(), GeminiFree.pick(all, emptySet()))
     }
 
     // ---- TT3 (23.12.2026): the lock to one account; the same cases as Vox v104's self tests

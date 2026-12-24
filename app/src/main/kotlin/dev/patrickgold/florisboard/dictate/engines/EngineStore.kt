@@ -76,6 +76,8 @@ object EngineKeys {
     fun lines(c: Context, engineId: String): List<String> {
         // Chirp 3 (22.12.2026): the service account files in Download/API, read live, then what the picker stored.
         if (engineId == "google_chirp") return ChirpKeys.lines(c)
+        // Gemini Transcribe 1 (24.12.2026): the Gemini keys, but only the ones proven free tier.
+        if (engineId == "google_transcribe") return GeminiFree.lines(c)
         val own = ownLines(c, engineId)
         if (own.isNotEmpty()) return own
         // The existing key ring (AssemblyAI is already set up in the keyboard).
@@ -208,13 +210,34 @@ object EngineStore {
      * as default for both languages"). After that, or once he picks an engine himself, his choice stands.
      */
     fun adoptChirpDefault(c: Context) {
-        if (p(c).getBoolean("chirp_default_v1", false) || !EngineKeys.has(c, EngineCatalog.DEFAULT)) return
-        p(c).edit().putString(slotKey("hr"), EngineCatalog.DEFAULT).putString(slotKey("en"), EngineCatalog.DEFAULT)
-            .putBoolean("en_" + EngineCatalog.DEFAULT, true).putBoolean("chirp_default_v1", true).apply()
+        if (p(c).getBoolean("chirp_default_v1", false) || !EngineKeys.has(c, "google_chirp")) return
+        p(c).edit().putString(slotKey("hr"), "google_chirp").putString(slotKey("en"), "google_chirp")
+            .putBoolean("en_google_chirp", true).putBoolean("chirp_default_v1", true).apply()
         EngineLive.load(c)
         android.util.Log.i("TTT-KEY", "Chirp 3 is now the engine of H and E")
     }
-    fun keepChoice(c: Context) = p(c).edit().putBoolean("chirp_default_v1", true).apply()
+
+    /**
+     * Gemini Transcribe 1 takes the place of Chirp 3 once, on the first start that finds a key proven free tier (Marko,
+     * 24.12.2026): the key that has Chirp 3, or nothing chosen yet, gets it; another engine he chose stays. No proven key =
+     * nothing changes, so an updated phone goes on with Chirp 3.
+     */
+    fun adoptTranscribeDefault(c: Context) {
+        val id = EngineCatalog.DEFAULT
+        if (p(c).getBoolean("transcribe_default_v1", false) || !EngineKeys.has(c, id)) return
+        val e = p(c).edit().putBoolean("en_$id", true).putBoolean("transcribe_default_v1", true).putBoolean("chirp_default_v1", true)
+        for (l in listOf("hr", "en")) if (p(c).getString(slotKey(l), null).let { it == null || it == "google_chirp" }) e.putString(slotKey(l), id)
+        e.apply()
+        EngineLive.load(c)
+        android.util.Log.i("TTT-KEY", "Gemini Transcribe 1: H ${selected(c, "hr")}, E ${selected(c, "en")}")
+    }
+
+    /** He picked an engine himself: no adoption undoes it (the new one still comes once when its key was not there yet). */
+    fun keepChoice(c: Context) {
+        val e = p(c).edit().putBoolean("chirp_default_v1", true)
+        if (EngineKeys.has(c, EngineCatalog.DEFAULT)) e.putBoolean("transcribe_default_v1", true)
+        e.apply()
+    }
 
     /** The one preference slot of a language's chosen engine: H and E read and write through this and nothing else. */
     fun slotKey(lang: String): String = "sel_" + (if (lang == "en") "en" else "hr")

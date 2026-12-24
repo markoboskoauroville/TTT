@@ -59,9 +59,10 @@ object FrankfurtRelay {
 
     /**
      * Engines that run in Frankfurt; parakeet / android stay on the phone, the test engine too. Chirp 3 goes direct as well
-     * (22.12.2026): the relay holds one service account as one ring, three would break it, and the files are on the phone.
+     * (22.12.2026): the relay holds one service account as one ring, three would break it, and the files are on the phone. Gemini
+     * Transcribe 1 too (24.12.2026): the relay's Gemini ring holds keys that are not proven free tier.
      */
-    fun handles(id: String) = id != "parakeet" && id != "android" && id != "google_chirp" && id != EngineCatalog.FAKE && EngineCatalog.byId(id) != null
+    fun handles(id: String) = id != "parakeet" && id != "android" && id != "google_chirp" && id != "google_transcribe" && id != EngineCatalog.FAKE && EngineCatalog.byId(id) != null
 
     private fun p(c: Context) = c.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 

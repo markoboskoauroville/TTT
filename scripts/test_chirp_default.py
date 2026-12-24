@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Test 1 for TT2 (22.12.2026): Chirp 3 is the default engine for H and E, with up to three service accounts read from
+Test 1 for TT2 (22.12.2026): Chirp 3 as an engine of H and E (the default is Gemini Transcribe 1 since 24.12.2026, test_google_transcribe.py), with up to three service accounts read from
 Download/API. The wiring only; the choosing of files and the cutting of long takes are ChirpKeysTest.kt (CI).
 
     python3 scripts/test_chirp_default.py
@@ -35,9 +35,8 @@ files, chain, relay = code(ENG / "ChirpKeys.kt"), code(ENG / "EngineChain.kt"), 
 row, screen = code(SRC / "dictate/ui/MaFeatureRow.kt"), code(SRC / "app/settings/dictate/MaVoiceButtonsScreen.kt")
 app, ctl = code(SRC / "FlorisApplication.kt"), code(SRC / "dictate/DictateController.kt")
 
-check("one name for the default engine", 'const val DEFAULT = "google_chirp"' in logic)
 for l in ("EN", "HR"):
-    check(f"Chirp first in the {l} order", bool(re.search(rf'DEFAULT_{l} = listOf\("google_chirp"', logic)))
+    check(f"Chirp right after the default in the {l} order", f'DEFAULT_{l} = listOf("google_transcribe", "google_chirp"' in logic)
 check("a phone with a Google key starts on Chirp", "adoptChirpDefault" in store and "adoptChirpDefault" in app)
 check("his own later choice is not undone", "chirp_default_v1" in store and "keepChoice" in code(ENG / "EngineLive.kt"))
 check("the folder is Download/API", '"API"' in files and "DIRECTORY_DOWNLOADS" in files)
@@ -51,7 +50,7 @@ check("long takes are cut", "TakeCut.pieces" in adapt and "TakeCut.join" in adap
 check("a missing file is said", "missingNote" in adapt)
 check("no key anywhere: the folder is named", "ChirpAccounts.why(" in chain and "no Google key file in Download/API" in code(ENG / "ChirpAccounts.kt"))
 check("three accounts never go to Frankfurt's one-account ring", '"google_chirp"' not in relay.split("fun handles")[0] and 'id != "google_chirp"' in relay)
-check("Chirp never falls to the old AssemblyAI path", "engSelected == dev.patrickgold.florisboard.dictate.engines.EngineCatalog.DEFAULT" in ctl)
+check("Chirp never falls to the old AssemblyAI path", "engSelected in dev.patrickgold.florisboard.dictate.engines.EngineCatalog.OWN_PATH" in ctl)
 for name, s in (("panel", row), ("settings", screen)):
     check(f"{name}: orange and marked default", "MaDefaultEngineOrange" in s and "EngineCatalog.DEFAULT" in s and '"default' in s)
 check("no key text in a log line", not re.search(r"Log\.[a-z]\([^\n]*(private_key|\.json\b)", adapt + files))

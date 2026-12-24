@@ -115,6 +115,7 @@ object EngineAdapters {
             "speechmatics" -> KeyRing.run(c, "speechmatics", "Speechmatics") { k -> speechmatics(k, wav, lang) }
             "soniox" -> KeyRing.run(c, "soniox", "Soniox") { k -> soniox(k, wav, lang) }
             "google_v1" -> KeyRing.run(c, "google_v1", "Google") { k -> googleV1(k, wav, lang, names) }
+            "google_transcribe" -> KeyRing.run(c, "google_transcribe", "Transcribe 1 key") { k -> googleTranscribe(k, wav, lang, names) }
             "google_chirp" -> googleChirp(c, wav, lang)
             "elevenlabs" -> KeyRing.run(c, "elevenlabs", "ElevenLabs") { k -> elevenlabs(k, wav, lang) }
             else -> throw EngineFailure(FailKind.NOT_CONFIGURED, "unknown engine")
@@ -238,6 +239,25 @@ object EngineAdapters {
             .getJSONArray("parts").getJSONObject(0).getString("text").trim()
     }
 
+    /** A take over this many seconds goes in pieces: one request carries 20 MB at most and must answer within the read timeout. */
+    private const val TRANSCRIBE_MAX_SECONDS = 120
+
+    /** Google's newest transcription model (24.12.2026), the same request as Vox v122's Adapters.googleTranscribe. */
+    private suspend fun googleTranscribe(k: String, wav: File, lang: String, names: List<String>): String = inPieces(wav, TRANSCRIBE_MAX_SECONDS) { bytes ->
+        val b64 = withContext(Dispatchers.IO) { Base64.encodeToString(bytes, Base64.NO_WRAP) }
+        val cfg = JSONObject().put("languageCodes", JSONArray().put(gLang(lang)))
+        if (names.isNotEmpty()) cfg.put("customVocabulary", JSONArray(names.take(200)))
+        val part = JSONObject().put("inlineData", JSONObject().put("mimeType", "audio/wav").put("data", b64))
+        val body = JSONObject().put("contents", JSONArray().put(JSONObject().put("parts", JSONArray().put(part))))
+            .put("generationConfig", JSONObject().put("audioTranscriptionConfig", cfg))
+        val req = Request.Builder().url("https://generativelanguage.googleapis.com/v1beta/models/gemini-transcribe-1:generateContent")
+            .header("x-goog-api-key", k).post(body.toString().toRequestBody(JSONT)).build()
+        val parts = JSONObject(send(req)).optJSONArray("candidates")?.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts") ?: JSONArray()
+        // Google's guide: the parts carry no space between them.
+        (0 until parts.length()).mapNotNull { n -> parts.optJSONObject(n)?.let { it.optJSONObject("audioTranscription")?.optString("text") ?: it.optString("text") } }
+            .map { it.trim() }.filter { it.isNotEmpty() }.joinToString(" ")
+    }
+
     private suspend fun deepgram(k: String, wav: File, lang: String, names: List<String>): String {
         val u = Uri.Builder().scheme("https").authority("api.deepgram.com").path("/v1/listen")
             .appendQueryParameter("model", "nova-3").appendQueryParameter("language", lang2(lang))
@@ -335,16 +355,21 @@ object EngineAdapters {
     private suspend fun chirpWith(account: JSONObject, wav: File, lang: String, again: () -> Boolean): String {
         val project = account.optString("project_id").ifEmpty { throw EngineFailure(FailKind.AUTH, "no project id") }
         val tok = googleToken(account)
+        return inPieces(wav, ChirpKeys.MAX_SECONDS) { chirpPiece(project, tok, it, lang, again) }
+    }
+
+    /** [ask] with the whole take; over [max] seconds in overlapping pieces cut at quiet places, sent side by side, joined with [TakeCut]. */
+    private suspend fun inPieces(wav: File, max: Int, ask: suspend (ByteArray) -> String): String {
         val bytes = withContext(Dispatchers.IO) { wav.readBytes() }
-        if (ClipBuffer.seconds(wav) <= ChirpKeys.MAX_SECONDS) return chirpPiece(project, tok, bytes, lang, again)
+        if (ClipBuffer.seconds(wav) <= max) return ask(bytes)
         val head = java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN)
         val rate = head.getInt(24)
         val pcm = ShortArray((bytes.size - 44) / 2)
         head.position(44)
         head.asShortBuffer().get(pcm)
-        val pieces = TakeCut.pieces(pcm, rate, ChirpKeys.MAX_SECONDS)
+        val pieces = TakeCut.pieces(pcm, rate, max)
         return TakeCut.join(kotlinx.coroutines.coroutineScope {
-            pieces.map { r -> async { chirpPiece(project, tok, wavOf(pcm, r, rate), lang, again) } }.awaitAll()
+            pieces.map { r -> async { ask(wavOf(pcm, r, rate)) } }.awaitAll()
         })
     }
 

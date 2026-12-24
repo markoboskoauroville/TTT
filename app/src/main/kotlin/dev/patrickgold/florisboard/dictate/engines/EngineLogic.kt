@@ -50,8 +50,14 @@ data class EngineSpec(
 object EngineCatalog {
     const val FAKE = "fake429"
 
-    /** THE default engine for H and E (Marko, 22.12.2026): orange, a little bigger and marked "default" in every engine list. */
-    const val DEFAULT = "google_chirp"
+    /**
+     * THE default engine for H and E: orange, a little bigger and marked "default" in every engine list. Chirp 3 from 22.12.2026;
+     * since 24.12.2026 Google's newest transcription model (Marko: "Don't use chirp. Use the most more advanced model now").
+     */
+    const val DEFAULT = "google_transcribe"
+
+    /** These always run through the engine chain, also with the chain switched off: never the old AssemblyAI path. */
+    val OWN_PATH = setOf(DEFAULT, "google_chirp")
 
     val ALL: List<EngineSpec> = listOf(
         EngineSpec("parakeet", "Parakeet (on the phone)", EngineKind.LOCAL, Long.MAX_VALUE, QuotaReset.NONE, 0.0, false, "", "free, offline"),
@@ -64,6 +70,7 @@ object EngineCatalog {
         EngineSpec("assemblyai", "AssemblyAI", EngineKind.CLOUD, 1_200_000, QuotaReset.ONE_OFF, 0.15, false, "AssemblyAI key", "USD 50 credit"),
         EngineSpec("speechmatics", "Speechmatics", EngineKind.CLOUD, 1_500_000, QuotaReset.ONE_OFF, 0.24, false, "Speechmatics key", "USD 100 credit"),
         EngineSpec("google_v1", "Google Speech v1", EngineKind.CLOUD, 3_600, QuotaReset.MONTHLY, 1.44, false, "Google Cloud Speech API key (AIza...)", "free 60 min/month, then USD 0.024/min; clips up to 1 min"),
+        EngineSpec("google_transcribe", "Gemini Transcribe 1 (free tier)", EngineKind.CLOUD, Long.MAX_VALUE, QuotaReset.NONE, 0.0, false, "Gemini API key of a free tier project", "free tier, 300 requests a day per project; Google may use the audio"),
         EngineSpec("google_chirp", "Google Chirp 3 (v2)", EngineKind.CLOUD, 3_600, QuotaReset.MONTHLY, 0.96, false, "service account JSON (OAuth)", "assumed 60 min/month free (unverified), then USD 0.016/min"),
         EngineSpec("soniox", "Soniox", EngineKind.CLOUD, 0, QuotaReset.NONE, 0.10, true, "Soniox key", "no free quota shown: only when enabled, USD 0.10/h"),
         EngineSpec("elevenlabs", "ElevenLabs Scribe", EngineKind.CLOUD, 0, QuotaReset.NONE, 0.22, true, "ElevenLabs key", "no free quota shown: only when enabled, USD 0.22/h"),
@@ -84,6 +91,7 @@ object EngineCatalog {
         "assemblyai" -> "AssemblyAI"
         "speechmatics" -> "Speechmatics"
         "google_v1" -> "Google"
+        "google_transcribe" -> "Transcribe 1"
         "google_chirp" -> "Chirp 3"
         "soniox" -> "Soniox"
         "elevenlabs" -> "ElevenLabs"
@@ -94,8 +102,8 @@ object EngineCatalog {
     fun byId(id: String): EngineSpec? = if (id == FAKE) FAKE_SPEC else ALL.firstOrNull { it.id == id }
 
     /** Recommended chains from docs/stt-providers.md, the rest appended so every engine has a place. */
-    val DEFAULT_EN = listOf("google_chirp", "parakeet", "groq_turbo", "cloudflare", "deepgram", "assemblyai", "gemini", "speechmatics", "groq_v3", "android", "google_v1", "soniox", "elevenlabs")
-    val DEFAULT_HR = listOf("google_chirp", "groq_v3", "elevenlabs", "deepgram", "parakeet", "cloudflare", "gemini", "assemblyai", "speechmatics", "groq_turbo", "android", "google_v1", "soniox")
+    val DEFAULT_EN = listOf("google_transcribe", "google_chirp", "parakeet", "groq_turbo", "cloudflare", "deepgram", "assemblyai", "gemini", "speechmatics", "groq_v3", "android", "google_v1", "soniox", "elevenlabs")
+    val DEFAULT_HR = listOf("google_transcribe", "google_chirp", "groq_v3", "elevenlabs", "deepgram", "parakeet", "cloudflare", "gemini", "assemblyai", "speechmatics", "groq_turbo", "android", "google_v1", "soniox")
 
     fun defaultOrder(lang: String): List<String> = if (lang == "en") DEFAULT_EN else DEFAULT_HR
 
