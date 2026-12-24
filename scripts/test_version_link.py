@@ -2,8 +2,7 @@
 """
 Test 1 for the version line at the top of the settings.
 
-Mantra Manifest rule (10.10.2026): tapping the app's version opens the latest release on GitHub, so
-updating is tap, download, install. Holding it still opens App info, which a tap used to.
+Mantra Manifest rule (24.12.2026): tapping the app's version looks for a new build and installs it. Holding it still opens App info, which a tap used to.
 
     python3 scripts/test_version_link.py
 """
@@ -46,13 +45,13 @@ _start = home.find("R.string.app_name_full")
 _block = home[_start:_start + 2500]
 check("the version line is found", _start >= 0, "the test is not looking at the right line")
 _tap = re.search(r"onClick\s*=\s*\{([^}]*)\}", _block)
-check("a tap opens the latest release",
-      _tap is not None and "launchUrl(R.string.ma__latest_release_url)" in _tap.group(1),
+check("a tap goes to the update (Marko, 24.12.2026)",
+      _tap is not None and "AppUpdater.check(context, byTouch = true)" in _tap.group(1),
       _tap.group(1) if _tap else "no onClick")
 check("a hold still opens App info",
       "onLongClick" in _block and "ACTION_APPLICATION_DETAILS_SETTINGS" in _block.split("onLongClick", 1)[-1],
       "the door to permissions and force stop was removed instead of moved")
-check("launchUrl is imported", "import dev.patrickgold.florisboard.lib.util.launchUrl" in home)
+check("the updater is imported", "import dev.patrickgold.florisboard.app.AppUpdater" in home)
 check("combinedClickable is imported", "import androidx.compose.foundation.combinedClickable" in home)
 
 print(f"version link, test 1: {checks} checks, {len(failures)} failed")

@@ -67,6 +67,7 @@ class ImeRootView(val ims: FlorisImeService) : AbstractComposeView(ims) {
      */
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         dev.patrickgold.florisboard.dictate.audio.MacMicLink.noteTouch(event)   // first: who pressed (finger or Screen Copy)
+        dev.patrickgold.florisboard.app.AppUpdater.touched()   // an update waits while his finger works
         DictateHoldTouch.dispatch(event)
         return super.dispatchTouchEvent(event)
     }

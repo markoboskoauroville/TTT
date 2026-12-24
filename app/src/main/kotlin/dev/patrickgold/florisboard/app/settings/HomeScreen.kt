@@ -67,6 +67,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -80,9 +81,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.patrickgold.florisboard.R
+import dev.patrickgold.florisboard.app.AppUpdater
 import dev.patrickgold.florisboard.app.LocalNavController
 import dev.patrickgold.florisboard.app.Routes
-import dev.patrickgold.florisboard.lib.util.launchUrl
 import dev.patrickgold.florisboard.lib.compose.FlorisScreen
 import dev.patrickgold.florisboard.lib.util.InputMethodUtils
 import dev.patrickgold.jetpref.datastore.model.collectAsState
@@ -108,6 +109,7 @@ fun HomeScreen() = FlorisScreen {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var showRestore by remember { mutableStateOf(false) }
+    val updateNews by AppUpdater.news.collectAsState()
 
     actions {
         FlorisIconButton(
@@ -137,22 +139,21 @@ fun HomeScreen() = FlorisScreen {
                 BuildConfig.VERSION_CODE.let {
                     if (it > BUILD_NUMBER_OFFSET) it - BUILD_NUMBER_OFFSET else it
                 }
-            }",
+            }" + if (updateNews.isEmpty()) "" else " · $updateNews",
             style = MaterialTheme.typography.labelMedium,
             // Blue, because it goes somewhere. Grey said "this is a caption" while the finger was
             // expected to know it was a door.
             color = MaterialTheme.colorScheme.primary,
             modifier = Modifier
                 .weight(1f)
-                // TAP: the latest release on GitHub, one more tap from the APK. The Mantra Manifest
-                // rule across his apps (10.10.2026): the line that names the build is the door to
-                // the next build, so updating is tap, download, install, with nothing to search for.
-                // /releases/latest rather than /releases, because CI keeps two and he wants the newer.
+                // TAP: looks for a new build now and installs it (AppUpdater, Marko, 24.12.2026: "when I
+                // click it, I go to update"); the line itself says what it found. Until then a tap
+                // opened the latest release on GitHub.
                 //
                 // HOLD: App info, which is what a tap opened before — permissions, storage, force
                 // stop. Moved, not removed: it is still the one line that names the install.
                 .combinedClickable(
-                    onClick = { context.launchUrl(R.string.ma__latest_release_url) },
+                    onClick = { AppUpdater.check(context, byTouch = true) },
                     onLongClick = {
                         runCatching {
                             context.startActivity(

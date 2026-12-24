@@ -49,6 +49,9 @@ object VoicedGuard {
     /** the audio session of TTT's own take, so it is not counted as "another app" */
     @Volatile var ownSession: Int = 0
 
+    /** any take of TTT's own is running (keyboard, RE chat, bubble, Mac microphone) */
+    val inTake: Boolean @Synchronized get() = takeBeat != null
+
     @Synchronized
     fun takeStarted() {
         takeBeat?.cancel(false)

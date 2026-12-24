@@ -513,6 +513,8 @@ class FlorisImeService : LifecycleInputMethodService() {
         dev.patrickgold.florisboard.dictate.MaSettingsSync.maybePull()
         // Shared corrections from the Mac and the other phone (MANTRA_CORRECTIONS), at most every 5 minutes.
         dev.patrickgold.florisboard.dictate.nlp.MaCorrectionsSync.maybePull()
+        // A new build (TU1, 24.12.2026): every run of the keyboard looks, at most every 10 minutes, on its own thread.
+        dev.patrickgold.florisboard.app.AppUpdater.keyboardShown(this)
         if (info == null) return
         val editorInfo = FlorisEditorInfo.wrap(info)
         // REPROMPT (MaReprompt): the field the key was pressed in is back from the instruction
@@ -831,6 +833,7 @@ class FlorisImeService : LifecycleInputMethodService() {
 
     override fun onWindowHidden() {
         super.onWindowHidden()
+        dev.patrickgold.florisboard.app.AppUpdater.keyboardHidden()
         // Collapsing the keyboard during a recording finalizes and keeps the audio so far (instead of
         // discarding it): the next keyboard open then offers to send the interrupted recording. Outside
         // an active recording this is the normal teardown.

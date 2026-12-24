@@ -4,6 +4,8 @@
 
     <!-- Update at start (AppUpdater): install the downloaded release after the one-time "allow from this source" -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- TU1, 24.12.2026: Android 12+ replaces the app without its own "update this app?" -->
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
     <!-- Permission needed to vibrate if the user has key press vibration enabled -->
     <uses-permission android:name="android.permission.VIBRATE"/>
     <!-- Opt-in, never requested (Marko 7.11.2026: "pull it out of the database"): when he allows Contacts
@@ -91,6 +93,14 @@
             <intent-filter>
                 <action android:name="dev.ttt.voice.CARD"/>
                 <action android:name="dev.ttt.voice.CLEAR"/>
+            </intent-filter>
+        </receiver>
+        <!-- TU1: says "TTT updated to build N" -->
+        <receiver
+            android:name=".app.UpdatedReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
             </intent-filter>
         </receiver>
         <receiver

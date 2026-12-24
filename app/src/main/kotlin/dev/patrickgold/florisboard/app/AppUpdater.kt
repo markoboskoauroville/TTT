@@ -1,16 +1,18 @@
 package dev.patrickgold.florisboard.app
 
-// v48 (Marko, 14.11.2026: "When the application starts, it checks for it, downloads it, and asks you, 'Do you want to
-// update?' Then I say 'yes,' and it downloads and runs the update."). The same shape as the Mac kit
-// (MANTRA_MANIFEST kits/mac-updater, modules/update-at-start.md):
-//   start → GitHub's Latest release of this public repo → tag vN with N > versionCode → the APK is downloaded into the
-//   app's cache (on Wi-Fi first, then the question; on mobile data the question first, with its size: SIM data) →
-//   "Mantra Remote Viewing vN is ready · Do you want to update?" UPDATE / LATER → UPDATE installs it through Android's
-//   PackageInstaller (the same key every build, updatable.md, so it goes over the old one and keeps the settings).
-// After the update the app says once "Updated to vN" (from vM), so he knows the new one is running.
+// Marko, 24.12.2026 (TU1): "please add feature to TTT in every run to check if there is new version available and auto
+// update". From MANTRA_MANIFEST kits/android-updater (24.12.2026: no question asked). What differs from the kit, because
+// this app is a KEYBOARD and he may never open its settings:
+//   - a run is the keyboard coming up (FlorisImeService.onStartInputView) as well as the settings screen;
+//   - everything works from a Context, no activity needed; the network at most once in ten minutes (UpdateRule);
+//   - the install waits for 30 quiet seconds AND for a take, a sending, a reading or an open box to be over;
+//   - after the update the settings are NOT opened over the app he writes in: a notification (or a toast) says it;
+//   - release tags are build-N, versionCode 1000 + N.
 
 import android.app.Activity
-import android.app.AlertDialog
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -20,89 +22,149 @@ import android.content.pm.PackageInstaller
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
 import android.widget.Toast
-import org.json.JSONObject
+import androidx.core.content.ContextCompat
+import dev.patrickgold.florisboard.BuildConfig
+import dev.patrickgold.florisboard.dictate.DictateController
+import dev.patrickgold.florisboard.dictate.MaReSession
+import dev.patrickgold.florisboard.dictate.MaReader
+import dev.patrickgold.florisboard.dictate.MaStyleBox
+import dev.patrickgold.florisboard.dictate.audio.VoicedGuard
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import kotlin.concurrent.thread
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONObject
 
 object AppUpdater {
     private const val REPO = "markoboskoauroville/TTT"   // the app's PUBLIC repo with APK releases
-    private const val ACTION = "com.mantraproductions.tttlight.UPDATE_STATUS"
+    private const val PKG = "com.mantraproductions.tttlight"   // the released app; a .debug or .test copy never updates
+    private const val ACTION = "$PKG.UPDATE_STATUS"
+    private const val APP = "TTT"
     private const val TAG = "AppUpdater"
-    private const val APP = "TTT"   // the app's name as he sees it
-    private const val OFFSET = 1000L
-    private fun shown(v: Long) = if (v > OFFSET) v - OFFSET else v
-    @Volatile private var busy = false
-    private var pending: File? = null   // v50: waiting for "Allow from this source"
+    private const val METERED_MAX = 20 * 1000 * 1000L   // a bigger APK waits for Wi-Fi, or for a touch on the number
+    private const val NOTE_ID = 4801
 
-    /** v50: back from the one-time "Allow from this source" page, the install carries on by itself. */
-    fun resume(a: Activity) {
-        val p = pending ?: return
-        if (a.packageManager.canRequestPackageInstalls()) { pending = null; install(a, p) }
+    private val ui = Handler(Looper.getMainLooper())
+    private val now get() = SystemClock.elapsedRealtime()
+    private val installed = BuildConfig.VERSION_CODE.toLong()
+
+    private val _news = MutableStateFlow("")
+    /** What is going on, for the version line at the top of the settings; empty = nothing. */
+    val news: StateFlow<String> = _news.asStateFlow()
+
+    @Volatile private var busy = false
+    @Volatile private var hurry = false                 // he touched the number while an install was waiting
+    @Volatile private var lastCheck: Long? = null
+    @Volatile private var lastTouch = 0L
+    @Volatile private var onScreen = false              // the keyboard or the settings can be seen
+    @Volatile private var pending: Pair<Long, File>? = null   // waiting for "Allow from this source"
+    @Volatile private var confirm: Intent? = null       // Android wants its own confirm, and nothing of ours was on screen
+    private val clear = Runnable { _news.value = "" }
+
+    private fun prefs(c: Context) = c.getSharedPreferences("updater", Context.MODE_PRIVATE)
+
+    // ---- the runs ----
+
+    /** FlorisImeService.onStartInputView: returns at once, the work is on its own thread. */
+    fun keyboardShown(c: Context) = run(c.applicationContext)
+
+    /** FlorisImeService.onWindowHidden. */
+    fun keyboardHidden() { onScreen = false }
+
+    /** FlorisAppActivity.onCreate. */
+    fun checkAtStart(a: Activity) {
+        val p = prefs(a)
+        val last = p.getLong("lastRun", 0L)
+        p.edit().putLong("lastRun", installed).apply()
+        if (last in 1 until installed) say("updated from ${UpdateRule.shown(last)}", 10_000)
     }
 
-    private fun current(c: Context): Long =
-        runCatching { c.packageManager.getPackageInfo(c.packageName, 0).longVersionCode }.getOrDefault(0L)
+    /** FlorisAppActivity.onResume (also right after onCreate). */
+    fun resume(a: Activity) = run(a.applicationContext)
 
-    /** Called once from MainActivity.onCreate. */
-    fun checkAtStart(a: Activity) {
-        sayIfUpdated(a)
+    /** Every touch on the keyboard or the settings. */
+    fun touched() { lastTouch = now }
+
+    private fun run(c: Context) {
+        onScreen = true
+        touched()                                       // he has just come: his fingers are about to work
+        confirm?.let { confirm = null; open(c, it); return }
+        val p = pending
+        if (p != null && c.packageManager.canRequestPackageInstalls()) {   // back from "Allow from this source"
+            pending = null
+            work { install(c, p.first, p.second, byTouch = true) }
+            return
+        }
+        if (UpdateRule.due(lastCheck, now)) check(c, false)
+    }
+
+    // ---- look, download, install ----
+
+    /** byTouch = he touched the number: everything found is shown, nothing waits. */
+    fun check(context: Context, byTouch: Boolean) {
+        val c = context.applicationContext
+        if (c.packageName != PKG) return
+        if (busy) { if (byTouch) hurry = true; return }
+        lastCheck = now
+        work(byTouch) { look(c, byTouch) }
+    }
+
+    private fun work(byTouch: Boolean = false, what: () -> Unit) {
         if (busy) return
         busy = true
-        thread(name = "updater") {
-            try { check(a) } catch (e: Exception) { Log.w(TAG, "check failed: $e") } finally { busy = false }
+        hurry = byTouch
+        thread(name = "updater", priority = Thread.MIN_PRIORITY) {
+            try { what() } catch (e: Exception) {
+                Log.w(TAG, "failed: $e")
+                say(if (byTouch) "update failed, touch to try again" else "", 10_000)
+            } finally { busy = false }
         }
     }
 
-    /** "Updated to vN": once, on the first start of a new version. */
-    private fun sayIfUpdated(a: Activity) {
-        val p = a.getSharedPreferences("updater", Context.MODE_PRIVATE)
-        val now = current(a)
-        val last = p.getLong("lastRun", 0L)
-        if (last != 0L && last < now) {
-            AlertDialog.Builder(a).setTitle("Updated to build ${shown(now)}")
-                .setMessage("$APP went from build ${shown(last)} to build ${shown(now)}. Everything you set is still here.")
-                .setPositiveButton("OK", null).show()
-        }
-        p.edit().putLong("lastRun", now).apply()
-        File(a.cacheDir, "update").listFiles()?.forEach {      // the installed version and older: no longer needed
-            val n = Regex("v(\\d+)").find(it.name)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
-            if (n <= now) it.delete()
-        }
-    }
-
-    private fun check(a: Activity) {
-        val c = URL("https://api.github.com/repos/$REPO/releases/latest").openConnection() as HttpURLConnection
-        c.connectTimeout = 8000; c.readTimeout = 8000
-        c.setRequestProperty("Accept", "application/vnd.github+json")
-        if (c.responseCode != 200) { Log.i(TAG, "no release info (${c.responseCode})"); return }
-        val j = JSONObject(c.inputStream.bufferedReader().readText())
+    private fun look(c: Context, byTouch: Boolean) {
+        if (byTouch) say("checking…")
+        // ?t= : GitHub's cache gives the first reader after a release the OLD answer; its own address gets past it
+        val h = URL("https://api.github.com/repos/$REPO/releases/latest?t=${System.currentTimeMillis()}").openConnection() as HttpURLConnection
+        h.connectTimeout = 8000; h.readTimeout = 8000
+        h.setRequestProperty("Accept", "application/vnd.github+json")
+        if (h.responseCode != 200) throw Exception("release info ${h.responseCode}")
+        val j = JSONObject(h.inputStream.bufferedReader().use { it.readText() })
         val tag = j.optString("tag_name")
-        val v = (tag.filter { it.isDigit() }.toLongOrNull() ?: return) + OFFSET   // tag build-N, versionCode 1000+N
-        val now = current(a)
-        if (v <= now) { Log.i(TAG, "build ${shown(now)} is the newest (Latest is $tag)"); return }
-        val assets = j.optJSONArray("assets") ?: return
-        var url = ""; var size = 0L; var name = ""
-        for (i in 0 until assets.length()) {
-            val o = assets.getJSONObject(i)
-            if (o.optString("name").endsWith(".apk")) { url = o.optString("browser_download_url"); size = o.optLong("size"); name = o.optString("name") }
+        val dir = File(c.cacheDir, "update").apply { mkdirs() }
+        val v = UpdateRule.newer(tag, installed)
+        // only the build about to be installed is kept (58 MB each)
+        dir.listFiles()?.forEach { if (v == null || it.name != "v$v.apk") it.delete() }
+        if (v == null) {
+            Log.i(TAG, "build ${UpdateRule.shown(installed)} is the newest (Latest is $tag)")
+            if (byTouch) say("up to date", 6000)
+            return
         }
-        if (url.isEmpty()) return
-        val notes = j.optString("body").trim().take(300)
-        val dir = File(a.cacheDir, "update").apply { mkdirs() }
+        val p = prefs(c)
+        if (!byTouch && !UpdateRule.mayTry(v, p.getLong("triedBuild", 0), p.getLong("triedAt", 0), System.currentTimeMillis())) {
+            Log.i(TAG, "$tag was not let in a short while ago, later again"); return
+        }
+        val assets = j.getJSONArray("assets")
+        val o = (0 until assets.length()).map { assets.getJSONObject(it) }.firstOrNull { it.optString("name").endsWith(".apk") }
+            ?: throw Exception("$tag has no APK")
+        val size = o.getLong("size")
         val apk = File(dir, "v$v.apk")
-        val have = apk.exists() && apk.length() == size
-        val mb = "%.0f MB".format(size / 1e6)
-        if (have || !metered(a)) {
-            if (!have && !download(url, apk, size)) return
-            a.runOnUiThread { ask(a, v, now, notes, "", apk, null, 0) }
-        } else {
-            a.runOnUiThread { ask(a, v, now, notes, "\n\nOn mobile data: the download is $mb.", apk, url, size) }
+        if (!apk.exists() || apk.length() != size) {
+            if (!byTouch && size > METERED_MAX && metered(c)) {
+                say("→ ${UpdateRule.shown(v)} · waits for Wi-Fi (%.0f MB), touch to fetch now".format(size / 1e6)); return
+            }
+            download(v, o.getString("browser_download_url"), apk, size)
         }
+        install(c, v, apk, byTouch)
     }
 
     private fun metered(c: Context): Boolean {
@@ -111,67 +173,104 @@ object AppUpdater {
         return !nc.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
     }
 
-    private fun download(url: String, to: File, size: Long): Boolean = runCatching {
+    private fun download(v: Long, url: String, to: File, size: Long) {
         val part = File(to.path + ".part")
-        (URL(url).openConnection() as HttpURLConnection).run {
-            instanceFollowRedirects = true; connectTimeout = 10000; readTimeout = 30000
-            inputStream.use { i -> part.outputStream().use { o -> i.copyTo(o, 64 * 1024) } }
-        }
-        if (part.length() != size) { part.delete(); false } else part.renameTo(to)
-    }.getOrElse { Log.w(TAG, "download failed: $it"); false }
-
-    private fun ask(a: Activity, v: Long, now: Long, notes: String, extra: String, apk: File, url: String?, size: Long) {
-        if (a.isFinishing) return
-        AlertDialog.Builder(a)
-            .setTitle("$APP build ${shown(v)} is ready")
-            .setMessage("You have build ${shown(now)}. Do you want to update?" + (if (notes.isEmpty()) "" else "\n\nWhat is new: $notes") + extra)
-            .setPositiveButton("UPDATE") { _, _ ->
-                if (url == null) install(a, apk)
-                else {
-                    Toast.makeText(a, "Downloading build ${shown(v)}…", Toast.LENGTH_SHORT).show()
-                    thread { if (download(url, apk, size)) a.runOnUiThread { install(a, apk) }
-                             else a.runOnUiThread { Toast.makeText(a, "Download failed. Asked again at the next start.", Toast.LENGTH_LONG).show() } }
-                }
+        val h = URL(url).openConnection() as HttpURLConnection
+        h.connectTimeout = 10_000; h.readTimeout = 30_000
+        var done = 0L; var shown = -1L
+        h.inputStream.use { i -> part.outputStream().use { o ->
+            val b = ByteArray(64 * 1024)
+            while (true) {
+                val n = i.read(b); if (n < 0) break
+                o.write(b, 0, n); done += n
+                val tenth = done * 10 / size
+                if (tenth != shown) { shown = tenth; say("→ ${UpdateRule.shown(v)} · ${tenth * 10} %") }
             }
-            .setNegativeButton("LATER", null)
-            .setCancelable(false)
-            .show()
+        } }
+        if (part.length() != size || !part.renameTo(to)) { part.delete(); throw Exception("download incomplete") }
     }
 
-    private fun install(a: Activity, apk: File) {
-        // Android asks once to allow installs from this app; after that only its own confirmation
-        if (!a.packageManager.canRequestPackageInstalls()) {
-            pending = apk
-            Toast.makeText(a, "Allow $APP to install updates, then come back.", Toast.LENGTH_LONG).show()
-            a.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${a.packageName}")))
+    /** Something of his would be lost or cut off if the app were replaced now. */
+    private fun working(): Boolean {
+        val s = DictateController.state.value
+        val dictation = s !is DictateController.UiState.Idle && s !is DictateController.UiState.Promo &&
+            !(s is DictateController.UiState.Error && s.neutral)
+        return dictation || VoicedGuard.inTake || MaReader.state != MaReader.State.IDLE ||
+            MaStyleBox.visible || MaReSession.visible || MaReSession.thinking
+    }
+
+    private fun install(c: Context, v: Long, apk: File, byTouch: Boolean) {
+        if (byTouch) hurry = true
+        var told = false
+        while (working() || (!hurry && !UpdateRule.quiet(lastTouch, now, working = false))) {   // a touch skips the pause, never a take
+            if (!told) { told = true; say("→ ${UpdateRule.shown(v)} · ready, installs when you pause") }
+            Thread.sleep(1000)
+        }
+        prefs(c).edit().putLong("triedBuild", v).putLong("triedAt", System.currentTimeMillis()).putLong("from", installed).commit()
+        if (!c.packageManager.canRequestPackageInstalls()) {   // Android's own switch, once in the life of the app
+            pending = v to apk
+            say("switch on \"Allow from this source\"")
+            val page = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${c.packageName}"))
+            if (onScreen) open(c, page) else confirm = page
             return
         }
-        val pi = a.packageManager.packageInstaller
+        say("→ ${UpdateRule.shown(v)} · installing")
+        val pi = c.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
-        params.setAppPackageName(a.packageName)
+        params.setAppPackageName(c.packageName)
+        if (Build.VERSION.SDK_INT >= 31) params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
         val id = pi.createSession(params)
         pi.openSession(id).use { s ->
             s.openWrite("app.apk", 0, apk.length()).use { o -> apk.inputStream().use { it.copyTo(o) }; s.fsync(o) }
-            val app = a.applicationContext
-            app.registerReceiver(object : BroadcastReceiver() {
-                override fun onReceive(c: Context, i: Intent) {
-                    when (val st = i.getIntExtra(PackageInstaller.EXTRA_STATUS, -999)) {
-                        PackageInstaller.STATUS_PENDING_USER_ACTION -> {
-                            @Suppress("DEPRECATION") val confirm = i.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
-                            confirm?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); if (confirm != null) c.startActivity(confirm)
-                        }
-                        PackageInstaller.STATUS_SUCCESS -> Log.i(TAG, "installed")
-                        else -> {
-                            Log.w(TAG, "install status $st ${i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)}")
-                            Toast.makeText(c, "Update failed: ${i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)}", Toast.LENGTH_LONG).show()
-                            runCatching { c.unregisterReceiver(this) }
-                        }
+            ContextCompat.registerReceiver(c, object : BroadcastReceiver() {
+                override fun onReceive(x: Context, i: Intent) {
+                    val st = i.getIntExtra(PackageInstaller.EXTRA_STATUS, -999)
+                    Log.i(TAG, "install status $st ${i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)}")
+                    if (st == PackageInstaller.STATUS_PENDING_USER_ACTION) {   // Android wants its own confirm after all
+                        @Suppress("DEPRECATION") val ask = i.getParcelableExtra<Intent>(Intent.EXTRA_INTENT) ?: return
+                        // Android lets us open it only while something of ours is on screen; else at the next run
+                        if (onScreen) open(x, ask) else confirm = ask
+                        return
                     }
+                    runCatching { x.unregisterReceiver(this) }
+                    if (st != PackageInstaller.STATUS_SUCCESS) say("not installed, touch to try again", 10_000)
                 }
-            }, IntentFilter(ACTION), Context.RECEIVER_NOT_EXPORTED)
-            val sender = PendingIntent.getBroadcast(a, id, Intent(ACTION).setPackage(a.packageName),
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE)
-            s.commit(sender.intentSender)
+            }, IntentFilter(ACTION), ContextCompat.RECEIVER_NOT_EXPORTED)
+            s.commit(PendingIntent.getBroadcast(c, id, Intent(ACTION).setPackage(c.packageName),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE).intentSender)
         }
     }
+
+    private fun open(c: Context, i: Intent) {
+        Log.i(TAG, "opening ${i.action}")
+        runCatching { c.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.onFailure { Log.w(TAG, "not opened: $it") }
+    }
+
+    /** forMs > 0: afterwards the number alone again. */
+    private fun say(what: String, forMs: Long = 0) {
+        ui.removeCallbacks(clear)
+        _news.value = what
+        if (forMs > 0) ui.postDelayed(clear, forMs)
+        if (what.isNotEmpty()) Log.i(TAG, "build ${UpdateRule.shown(installed)} $what")
+    }
+
+    /** "Updated to build N", from [UpdatedReceiver]. */
+    fun sayUpdated(c: Context) {
+        val from = prefs(c).getLong("from", 0L)
+        if (from !in 1 until installed) return          // installed by hand: he knows
+        prefs(c).edit().remove("from").apply()
+        val text = "$APP updated to build ${UpdateRule.shown(installed)}"
+        Log.i(TAG, "$text from ${UpdateRule.shown(from)}")
+        val nm = c.getSystemService(NotificationManager::class.java)
+        if (!nm.areNotificationsEnabled()) { Toast.makeText(c, text, Toast.LENGTH_LONG).show(); return }
+        nm.createNotificationChannel(NotificationChannel("update", "Updates", NotificationManager.IMPORTANCE_LOW))
+        nm.notify(NOTE_ID, Notification.Builder(c, "update").setSmallIcon(android.R.drawable.stat_sys_download_done)
+            .setContentTitle(text).setContentText("From build ${UpdateRule.shown(from)}. Everything you set is still here.")
+            .setAutoCancel(true).build())
+    }
+}
+
+/** Manifest: MY_PACKAGE_REPLACED, android:exported="false". */
+class UpdatedReceiver : BroadcastReceiver() {
+    override fun onReceive(c: Context, i: Intent) { if (i.action == Intent.ACTION_MY_PACKAGE_REPLACED) AppUpdater.sayUpdated(c) }
 }
