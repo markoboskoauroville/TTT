@@ -1,3 +1,5 @@
+**Before a build:** run `python3 ~/Developer/DICTATION_FEATURES/tools/features_check.py ttt` and build its MISSING rows; a new feature is written into `~/Developer/DICTATION_FEATURES/FEATURES.md` first, then built in both languages (Swift and Kotlin).
+
 **TO1: no word lost where a take is cut (24.12.2026).**
 
 ## TU1, 24.12.2026: every run looks for a new build and installs it (builds 746, 747)
