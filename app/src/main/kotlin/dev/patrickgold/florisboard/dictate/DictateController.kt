@@ -3973,9 +3973,10 @@ object DictateController {
         if (isSensitiveDictationField(appContext)) return
         capture.replayHistoryId?.let { id ->
             DictateHistoryStore.updateText(appContext, id, text, originalText)
+            dev.patrickgold.florisboard.dictate.send.TakeSender.offer(appContext, id, capture.providerName)
             return
         }
-        DictateHistoryStore.record(
+        val id = DictateHistoryStore.record(
             context = appContext,
             prefs = prefs,
             text = text,
@@ -3995,6 +3996,8 @@ object DictateController {
             sendFormat = prefs.dictate.maLastSendFormat.get(),
             title = title,
         )
+        // To the Mac over Tailscale, only when he switched it on (C12, 24.12.2026); returns at once.
+        dev.patrickgold.florisboard.dictate.send.TakeSender.offer(appContext, id, capture.providerName)
     }
 
     /**

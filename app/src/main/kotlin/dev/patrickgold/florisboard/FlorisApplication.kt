@@ -213,6 +213,8 @@ class FlorisApplication : Application() {
             dev.patrickgold.florisboard.dictate.MaSettingsSync.maybePull()
             // Messages to Claude Code sessions still waiting from before (an update, a restart) go now.
             runCatching { dev.patrickgold.florisboard.dictate.MaClaudeLink.flush(this@FlorisApplication) }
+            // Takes still waiting for the Mac (TakeSender): off until he sets an address.
+            dev.patrickgold.florisboard.dictate.send.TakeSender.start(this@FlorisApplication)
             dev.patrickgold.florisboard.dictate.MaStartLog.mark("background loading done")
         }
         extensionManager.value.init()

@@ -10,6 +10,9 @@
          for TTT in Android settings, MaAddressBook reads names, emails and numbers to offer them. -->
     <uses-permission android:name="android.permission.READ_CONTACTS"/>
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- TakeSender: is Tailscale up, and jobs that are still there after a restart of the phone -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
 
     <!-- Permission needed to record audio for Dictate voice transcription -->
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
@@ -76,6 +79,11 @@
             android:name=".dictate.engines.EngineBenchmarkJob"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE"/>
+        <!-- Takes to the Mac (24.12.2026): sends the queue of TakeSender in the background -->
+        <service
+            android:name=".dictate.send.TakeSendJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE"/>
         <!-- 7.12.2026: the voice subtitle card, posted for the Termux voice daemon (voiced), silent, in the shade -->
         <receiver
             android:name=".dictate.VoiceCardReceiver"
@@ -109,6 +117,10 @@
                 <action android:name="dev.ttt.remote.RE_ENGINE"/>
                 <action android:name="dev.ttt.remote.RE_ASK"/>
                 <action android:name="dev.ttt.engines.EXPORT_UI"/>
+                <action android:name="dev.ttt.engines.TAKES_ADDRESS"/>
+                <action android:name="dev.ttt.engines.TAKES_SWITCH"/>
+                <action android:name="dev.ttt.engines.TAKES_SEND_KEPT"/>
+                <action android:name="dev.ttt.engines.TAKES_STATUS"/>
                 <action android:name="dev.ttt.engines.BENCH"/>
                 <action android:name="dev.ttt.engines.REPORT"/>
                 <action android:name="dev.ttt.engines.AAC_BENCH"/>

@@ -169,6 +169,7 @@ fun MaVoiceButtonsScreen() = FlorisScreen {
             )
         }
         ChirpLock(keysTick)
+        MaTakeSendSection()
         Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             for (lang in listOf("hr", "en")) {
                 val chosen = live.selected[lang] ?: EngineStore.selected(c, lang)

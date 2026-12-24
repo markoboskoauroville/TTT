@@ -19,6 +19,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import dev.patrickgold.florisboard.dictate.DictateController
+import dev.patrickgold.florisboard.dictate.send.TakeSender
 import java.io.File
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
@@ -127,6 +128,26 @@ class EngineDebugReceiver : BroadcastReceiver() {
                         val f = dev.patrickgold.florisboard.dictate.MaUiConfig.exportTo(app, i.getIntExtra("v", 1))
                         out("ui exported " + f.length() + " bytes")
                     }
+                    // Takes to the Mac (TakeSender, 24.12.2026). Each one answers with the counts, in logcat too (tag TTT-SEND).
+                    "dev.ttt.engines.TAKES_ADDRESS" -> {
+                        // address=<a tailnet address>, port=<n> (default 8874); address=none clears it.
+                        val a = i.getStringExtra("address").orEmpty().trim()
+                        val port = i.getIntExtra("port", dev.patrickgold.florisboard.dictate.send.TakeTarget.DEFAULT_PORT)
+                        val ok = a.isNotEmpty() && TakeSender.setAddress(app, if (a == "none") "" else if (':' in a) a else "$a:$port")
+                        remoteOut(app, i, JSONObject().put("ok", ok).put("status", TakeSender.report(app)))
+                    }
+                    "dev.ttt.engines.TAKES_SWITCH" -> {
+                        val v = i.getStringExtra("v")
+                        val ok = v == "on" || v == "off"
+                        if (ok) TakeSender.setOn(app, v == "on")
+                        remoteOut(app, i, JSONObject().put("ok", ok).put("status", TakeSender.report(app)))
+                    }
+                    "dev.ttt.engines.TAKES_SEND_KEPT" -> {
+                        // The newest 10 Chirp takes the history keeps; all=true: every one.
+                        val n = TakeSender.queueKept(app, i.getBooleanExtra("all", false))
+                        remoteOut(app, i, JSONObject().put("ok", true).put("new", n).put("status", TakeSender.report(app)))
+                    }
+                    "dev.ttt.engines.TAKES_STATUS" -> remoteOut(app, i, JSONObject().put("ok", true).put("status", TakeSender.report(app)))
                     "dev.ttt.engines.CHIRP_LOCK" -> {
                         // TT3: v=on|off, account=<project>, accounts=<project,project> (the ones Chirp may use); without extras it only reads.
                         i.getStringExtra("accounts")?.let { a -> ChirpAccounts.setAllowed(app, a.split(',').map { it.trim() }.filter { it.isNotEmpty() }) }
