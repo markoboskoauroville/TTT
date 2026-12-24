@@ -868,3 +868,9 @@ voices. Stopped here: a further build plus a full suite (~1 h) would not finish 
 > "Please fix the bug in TTT on both platform Android and where this is called vox to text. When I read numbers, I pause, I read next number, I pause, I read next number. What is typed is all numbers without any spaces in between. The pause always means space."
 
 **Status (24.12.2026):** in the same build as the overlap, see the top of TAKEOVER.md. Vox is another worker's.
+
+## 24.12.2026 10:00: every run checks for a new version and updates by itself (TU1)
+
+> "please add feature to TTT in every run to check if there is new version available and auto update"
+
+**Status (24.12.2026):** saved first.
