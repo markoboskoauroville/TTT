@@ -44,7 +44,7 @@ jobs:
       - name: Fetch llama.cpp
         run: bash tools/fetch-llama-cpp.sh
       - name: Engine unit tests
-        run: ./gradlew :app:testDebugUnitTest --tests '*EngineLogicTest' --tests '*LiveAssemblyTest' --tests '*ChirpKeysTest' --no-daemon
+        run: ./gradlew :app:testDebugUnitTest --tests '*EngineLogicTest' --tests '*LiveAssemblyTest' --tests '*ChirpKeysTest' --tests '*TakeCutTest' --no-daemon
 
   build:
     runs-on: ubuntu-latest

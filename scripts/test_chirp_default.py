@@ -47,7 +47,7 @@ check("Chirp goes through the key ring", 'KeyRing.run(c, "google_chirp"' in adap
 check("a token per account, not one for all", "ConcurrentHashMap" in adapt and "gToken:" not in adapt)
 check("the measured fast address", "eu-speech.googleapis.com" in adapt and "us-speech.googleapis.com" not in adapt)
 check("the log names engine and file", bool(re.search(r'Log\.i\("TTT-KEY", "chirp_3 ', adapt)))
-check("long takes are cut", "ChirpKeys.cuts" in adapt)
+check("long takes are cut", "TakeCut.pieces" in adapt and "TakeCut.join" in adapt)
 check("a missing file is said", "missingNote" in adapt)
 check("no key anywhere: the folder is named", "ChirpAccounts.why(" in chain and "no Google key file in Download/API" in code(ENG / "ChirpAccounts.kt"))
 check("three accounts never go to Frankfurt's one-account ring", '"google_chirp"' not in relay.split("fun handles")[0] and 'id != "google_chirp"' in relay)

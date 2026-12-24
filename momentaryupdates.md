@@ -856,3 +856,9 @@ voices. Stopped here: a further build plus a full suite (~1 h) would not finish 
 (Said for Vox; the strategy tab applies it to TTT too: one shared module everywhere.)
 
 **Status (23.12.2026):** built 740, on the Nothing, see the top of TAKEOVER.md.
+
+## 24.12.2026 09:15: no word lost at the cuts (TO1)
+
+> "Seems like our TTT using chirp you build algorithm to send on every break the sentence for transcription with speed is up. Yes, speed is good, but it cuts out my words. That is crazy. You need to make overlaps when cutting. You cut and then in next go you cut little bit before and then if words are repeating you remove them."
+
+**Status (24.12.2026):** built, see the top of TAKEOVER.md.

@@ -42,33 +42,6 @@ object ChirpKeys {
     fun missingNote(last: String?, now: List<String>, next: String): String? =
         if (last == null || last == IMPORTED || last in now || now.isEmpty()) null else "$last is gone \u2192 $next"
 
-    /**
-     * Pure: where to cut 16-bit mono [pcm] so that no piece is over [maxSeconds]: at the quietest tenth of a second in the
-     * last 15 s of each piece. Returns the sample ranges, first to last, nothing left out and nothing twice.
-     */
-    fun cuts(pcm: ShortArray, rate: Int, maxSeconds: Int = MAX_SECONDS): List<IntRange> {
-        val max = maxSeconds * rate
-        val step = rate / 10
-        val out = ArrayList<IntRange>()
-        var from = 0
-        while (pcm.size - from > max) {
-            var best = from + max - step
-            var quiet = Long.MAX_VALUE
-            var at = from + max - minOf(15 * rate, max / 2)
-            while (at + step <= from + max) {
-                var sum = 0L
-                for (i in at until at + step) sum += kotlin.math.abs(pcm[i].toInt())
-                if (sum <= quiet) { quiet = sum; best = at }
-                at += step
-            }
-            val cut = best + step / 2
-            out += from until cut
-            from = cut
-        }
-        if (from < pcm.size) out += from until pcm.size
-        return out
-    }
-
     private fun account(file: String, text: String): Account? {
         val line = KeyText.serviceAccount(text) ?: return null
         val j = runCatching { JSONObject(line) }.getOrNull() ?: return null

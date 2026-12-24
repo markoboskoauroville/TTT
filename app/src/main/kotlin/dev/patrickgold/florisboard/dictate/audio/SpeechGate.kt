@@ -206,8 +206,8 @@ object SpeechGate {
     /**
      * Writes a silence-trimmed copy of the analysed audio to [outFile] and returns it (issue #232), or null
      * if there was nothing worth trimming (in which case the caller keeps the untouched original, so a clip
-     * without long pauses is never needlessly re-encoded down to 16 kHz). Every speech segment is kept in
-     * full; a silence gap longer than [maxSilenceMs] is collapsed to [keepSilenceMs] (split as a short pad
+     * without long pauses is never needlessly re-encoded down to 16 kHz). Every speech segment, and every
+     * other sound louder than the room, is kept in full; a silence gap longer than [maxSilenceMs] is collapsed to [keepSilenceMs] (split as a short pad
      * on each side of the cut), while shorter, natural pauses are left intact. Output is 16 kHz mono PCM16.
      */
     internal suspend fun writeTrimmedWav(
@@ -223,29 +223,8 @@ object SpeechGate {
         val maxSilence = (maxSilenceMs.toLong() * sr / 1000L).toInt()
         val keepSilence = (keepSilenceMs.toLong() * sr / 1000L).toInt()
         val pad = keepSilence / 2
-        // Kept ranges as [startInclusive, endExclusive]; contiguous entries are fine (written back to back).
-        val kept = ArrayList<IntArray>()
-        fun keep(startIncl: Int, endExcl: Int) {
-            val s = startIncl.coerceIn(0, total)
-            val e = endExcl.coerceIn(0, total)
-            if (e > s) kept.add(intArrayOf(s, e))
-        }
-        var cursor = 0
-        for (seg in analysis.segments) {
-            val segStart = seg.first
-            val segEnd = seg.last + 1 // range is inclusive; convert back to exclusive end
-            val gap = segStart - cursor
-            if (gap > maxSilence) {
-                keep(cursor, cursor + pad)         // short tail after the previous speech
-                keep(segStart - pad, segStart)     // short lead-in before the next speech
-            } else {
-                keep(cursor, segStart)             // natural pause: keep it
-            }
-            keep(segStart, segEnd)                 // the speech itself, always in full
-            cursor = maxOf(cursor, segEnd)
-        }
-        val trailing = total - cursor
-        if (trailing > maxSilence) keep(cursor, cursor + pad) else keep(cursor, total)
+        // Short and quiet words the detector missed are kept too (TakeCut, TO1).
+        val kept = TakeCut.kept(samples, analysis.segments, sr, maxSilence, pad)
 
         val keptCount = kept.sumOf { it[1] - it[0] }
         val removed = total - keptCount

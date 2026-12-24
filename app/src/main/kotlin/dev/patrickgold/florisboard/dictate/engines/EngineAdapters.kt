@@ -21,6 +21,7 @@ import android.speech.SpeechRecognizer
 import android.util.Base64
 import dev.patrickgold.florisboard.dictate.MaLanguage
 import dev.patrickgold.florisboard.dictate.MaProviders
+import dev.patrickgold.florisboard.dictate.audio.TakeCut
 import dev.patrickgold.florisboard.dictate.provider.LocalModelManager
 import dev.patrickgold.florisboard.dictate.provider.LocalTranscriptionProvider
 import dev.patrickgold.florisboard.dictate.provider.ProviderRegistry
@@ -330,7 +331,7 @@ object EngineAdapters {
         }
     }
 
-    /** The whole take with one account; over [ChirpKeys.MAX_SECONDS] in pieces cut at a quiet place, sent side by side, joined in order. */
+    /** The whole take with one account; over [ChirpKeys.MAX_SECONDS] in overlapping pieces cut at quiet places, sent side by side, joined with [TakeCut]. */
     private suspend fun chirpWith(account: JSONObject, wav: File, lang: String): String {
         val project = account.optString("project_id").ifEmpty { throw EngineFailure(FailKind.AUTH, "no project id") }
         val tok = googleToken(account)
@@ -341,10 +342,10 @@ object EngineAdapters {
         val pcm = ShortArray((bytes.size - 44) / 2)
         head.position(44)
         head.asShortBuffer().get(pcm)
-        val pieces = ChirpKeys.cuts(pcm, rate)
-        return kotlinx.coroutines.coroutineScope {
+        val pieces = TakeCut.pieces(pcm, rate, ChirpKeys.MAX_SECONDS)
+        return TakeCut.join(kotlinx.coroutines.coroutineScope {
             pieces.map { r -> async { chirpPiece(project, tok, wavOf(pcm, r, rate), lang) } }.awaitAll()
-        }.filter { it.isNotBlank() }.joinToString(" ")
+        })
     }
 
     /** 16-bit mono WAV of the samples [r]. */

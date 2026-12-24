@@ -18,7 +18,7 @@ SRC = ROOT / "app/src/main/kotlin/dev/patrickgold/florisboard"
 
 failures: list[str] = []
 checks = 0
-MAX_MS, KEEP_MS = 700, 250
+MAX_MS, KEEP_MS = 700, 400  # 400 since TO1 (24.12.2026): 200 ms on each side of a cut
 
 
 def check(name: str, ok: bool, detail: str = "") -> None:
@@ -48,7 +48,7 @@ def speech_of(segments):
 
 
 # ---------------------------------------------------------------- the rule
-check("a long pause is cut to KEEP", trim([("gap", 3000)]) == [("gap", 250)])
+check("a long pause is cut to KEEP", trim([("gap", 3000)]) == [("gap", KEEP_MS)])
 check("a pause at the threshold is left", trim([("gap", 700)]) == [("gap", 700)],
       "cutting at exactly MAX would make the boundary arbitrary")
 check("a short pause is untouched", trim([("gap", 400)]) == [("gap", 400)])

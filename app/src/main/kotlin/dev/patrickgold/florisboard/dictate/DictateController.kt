@@ -683,14 +683,14 @@ object DictateController {
      * 700ms is above the longest gap inside fluent speech and below the shortest deliberate pause. A
      * gap that long is somebody thinking, not somebody speaking.
      *
-     * 250ms is kept rather than 0 for two reasons that both cost more than the silence saves: a hard
+     * 400ms (200 on each side; 250 until 24.12.2026, TO1) is kept rather than 0 for two reasons that both cost more than the silence saves: a hard
      * cut mid-breath sounds like a splice and makes the recogniser guess at the join, and a sentence
      * with every pause removed reads back as one breathless run. It is also the floor for not
      * clipping the first syllable after the pause — **a clipped word costs a re-record, which costs
      * more than the silence did.**
      */
     private const val TRIM_MAX_SILENCE_MS = 700
-    private const val TRIM_KEEP_SILENCE_MS = 250
+    private const val TRIM_KEEP_SILENCE_MS = 400
     // Realtime (#128): after finish(), how long to wait for the provider to flush the last words before we
     // commit the already-streamed text. Short — the text is already on screen; we only wait for the tail.
     private const val REALTIME_FINALIZE_TIMEOUT_MS = 1_200L
