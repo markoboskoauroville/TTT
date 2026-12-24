@@ -55,3 +55,4 @@ description: TTT, Talk to Type Advanced Keyboard (repo TTT, folder TTT_MINI): Ma
 - **Pressable controls highlight** on hover/press, nothing else does: MANTRA_MANIFEST modules/workflow-interface.md, "Pressable controls highlight" (Marko 10.11.2026).
 
 **Copyright footer (10.11.2026):** at the very bottom of the app's Settings, one muted centred line "© 2026 Mantra Productions" (MANTRA_MANIFEST modules/copyright-footer.md).
+34. GEMINI TRANSCRIBE 1 (25.12.2026): the default engine (google_transcribe), only on keys proven free tier (GeminiFree.kt, adb GEMINI_FREE), always direct, never Frankfurt; no proven key = the phone stays on Chirp 3. Twin of Vox v122: change one, change both.

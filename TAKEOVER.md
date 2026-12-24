@@ -1,5 +1,14 @@
 **Before a build:** run `python3 ~/Developer/DICTATION_FEATURES/tools/features_check.py ttt` and build its MISSING rows; a new feature is written into `~/Developer/DICTATION_FEATURES/FEATURES.md` first, then built in both languages (Swift and Kotlin).
 
+## TTG1, 25.12.2026: Gemini Transcribe 1 is the default engine, Chirp 3 out of use (builds 748, 749)
+- Engine `google_transcribe` = Google's gemini-transcribe-1, the request of Vox v122 (EngineAdapters.googleTranscribe); default and first in both lists; Chirp 3 stays in the list. Always direct, never through Frankfurt (its ring holds other keys). Over 120 s in overlapping pieces (inPieces, shared with Chirp).
+- Keys: `GeminiFree.kt`, only Gemini keys whose fingerprint is named as PROVEN FREE on that phone; none named = none used. Set and take over: `adb shell am broadcast -n com.mantraproductions.tttlight/dev.patrickgold.florisboard.dictate.engines.EngineDebugReceiver -a dev.ttt.engines.GEMINI_FREE --es keys <fp,fp> --es id g` (fingerprints: Mac, `defaults read com.mantra.voicetotext geminiFreeKeys`; answer in files/remote/g.json, counts only).
+- An updated phone STAYS ON CHIRP 3 until that command names a key it holds; then H and E go over once, where Chirp 3 (or nothing) was chosen. His later choice stands.
+- 749: an engine with its own Google keys no longer needs an AssemblyAI key ("No API key set" before).
+- PROVEN on the emulator Pixel 7 API 35, audio files through the keyboard's own transcribe(): 736 to 748 = Chirp 3, two keys named = Transcribe 1 on both; en 2 s 0.6 s, en 15 s 2.7 s, hr 3 s 0.7 s, hr 15 s 1.3 s, hr 35 s 1.9 s, hr 90 s 3.9 s, en 147 s (over the 120 s cut) no word lost. Numbers come as digits.
+- SEEN: one request of the 147 s take had no answer, the retry brought it (106 s in all). "Bok Ana" came as "Bog Ana". A paragraph played four times in a row (142 s) came back with 157 of 324 words; not found whether the model or TakeCut.join drops the repeats (Vox saw: a sentence said twice is written once). Free limit: 300 requests a day per project.
+- NOT DONE: his real phones (Nothing, Pixel) not touched, no spoken take into a microphone. "Send takes to the Mac" sends Chirp 3 takes only, so it gets nothing from the new engine.
+
 **TO1: no word lost where a take is cut (24.12.2026).**
 
 ## TU1, 24.12.2026: every run looks for a new build and installs it (builds 746, 747)
