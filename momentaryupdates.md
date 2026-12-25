@@ -880,3 +880,13 @@ voices. Stopped here: a further build plus a full suite (~1 h) would not finish 
 > "No need to test it. Just switch both of my app TTT and this app to Don't use chirp. Use the most more advanced model now because this is kind of annoying, so many mistakes."
 
 **Status (25.12.2026):** see the top of TAKEOVER.md.
+
+## 25.12.2026 about 10:15: the correction (styling) setting separate for Croatian and English (TTL1)
+
+> "And please update my TTT. You can do it from the cloud, get the cloud session running.
+> TTT must have settings for Opus correction, or any other model that corrects the text automatically, styling and grammar,
+> separately for Croatian and English.
+> Now when I long press the action button in my keyboard called E and switch to Opus, Opus is on for both languages.
+> This is not the way I want it to work."
+
+**Status (25.12.2026):** saved first (cloud session, order CLOUD_TASK.md).
