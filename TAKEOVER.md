@@ -1,6 +1,6 @@
 **Before a build:** run `python3 ~/Developer/DICTATION_FEATURES/tools/features_check.py ttt` and build its MISSING rows; a new feature is written into `~/Developer/DICTATION_FEATURES/FEATURES.md` first, then built in both languages (Swift and Kotlin).
 
-## TTL1, 25.12.2026: the style (correction) setting is one per language, Croatian and English (cloud session; build: see CLOUD_REPORT.md)
+## TTL1, 25.12.2026: the style (correction) setting is one per language, Croatian and English (build 750, cloud session, CLOUD_REPORT.md)
 - His words: momentaryupdates.md 25.12.2026 about 10:15 ("Opus is on for both languages. This is not the way I want it to work").
 - THE RULE: `dictate/MaStyleLang.kt` (plain Kotlin, no Android): per language (hr = the H key, en = the E key) the switch, the engine in force (Opus, Sonnet, Haiku, Groq) and the ticked engines of the badge. Proven by `MaStyleLangTest` (12 tests, in the CI filter).
 - THE STORE: `MaStyleBox` keeps it in the file ma_style_box (keys on_hr, on_en, engine_hr, engine_en, steps_hr, steps_en, split). Every style function takes the language; left out = `MaLanguage.dictation()` (the language H or E set last, without the "an instruction is English" rule).

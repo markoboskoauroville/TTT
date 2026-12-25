@@ -39,7 +39,7 @@ description: TTT, Talk to Type Advanced Keyboard (repo TTT, folder TTT_MINI): Ma
 31. STYLING SWITCH + MATRIX (28.11.2026): STYLE = OFF / ANTHROPIC / GROQ, on the recorder badge (tap cycles) and the STYLE row of the H/E panel (MaStyleBox.setProvider); GROQ = RE's Groq ring else TTT's Groq keys; any style failure shows Original, never loses the words. Before calling an engine fix done, run the matrix (tests/matrix/run_matrix.py: synthetic clips through the real transcribe(), both routes, and STYLE_MATRIX) and check WHO answered (answeredBy), not only that text came back. docs/engine-matrix-2026-11-28.md.
 33. CHIRP 3 = ONE ACCOUNT BY A SWITCH (23.12.2026): ChirpAccounts.kt, same words and stored names as Vox; locked by default to vox-chirp-2, a refusal is said by name, never another account while locked; accounts outside the list are kept out. Change one app, change both.
 ## Run log
-- 25.12.2026: TTL1, the style setting per language (cloud session: unit tests and compile there, no phone; CLOUD_REPORT.md).
+- 25.12.2026: build 750, TTL1, the style setting per language (cloud session: unit tests and compile there, no phone; CLOUD_REPORT.md).
 - 28.11.2026: builds 708-711, engine matrix on the Pixel 7, 9 root causes fixed, STYLING switch; relay v3.
 - 14.11.2026: RE language rule (result = language of the message edited, instruction always English; MaReStyle.rule last in every RE prompt, MaLanguage.active()=EN during an instruction) and Marko style guide assets/re_style.md (also RE_MAGIC_DATABASE re_style.md) in every RE prompt; test scripts/test_re_language_style.py.
 - 13.11.2026: RE engines Auto/Opus/Sonnet/Qwen, RE Qwen key picker with per-key test, per-key results in the main picker, MaReCompare harness.
