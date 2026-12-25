@@ -33,8 +33,8 @@ check("the old reprompt window counts too",
       "MaStyleBox.repromptWindowOpened()" in rep and "MaStyleBox.repromptWindowClosed()" in rep)
 check("a counter, so a late close of an old window cannot end a newer reprompt",
       "windows = (windows - 1).coerceAtLeast(0)" in box and "reprompting = windows > 0" in box)
-check("the badge shows OFF while reprompting", "fun badgeProvider(c: Context): String = if (reprompting) OFF else shownProvider(c)" in box
-      and "MaStyleBox.badgeProvider(context)" in badge)
+check("the badge shows OFF while reprompting", "fun badgeProvider(c: Context, lang: String = lang()): String = if (reprompting) OFF else shownProvider(c, lang)" in box
+      and "MaStyleBox.badgeProvider(context, lang)" in badge)
 check("the badge cannot be cycled while reprompting", "clickable(enabled = !paused)" in badge)
 check("his saved choice is not touched by a reprompt (no setOn/setProvider in the window hooks)",
       "setOn(" not in box[box.index("fun repromptWindowOpened"):box.index("fun badgeProvider")]

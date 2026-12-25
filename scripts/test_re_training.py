@@ -16,12 +16,12 @@ check("MaReTraining.skills()" in read("dictate/MaReEngine.kt"), "Qwen reads its 
 # 22.11.2026 (Marko: "RE works only with API from Anthropic model Sonnet ... Groq is only fallback"): training is off for good.
 eng = read("dictate/MaReEngine.kt")
 # 23.11.2026: Sonnet is the default; Opus, Haiku or Groq by his choice; Groq is the backup.
-check("else -> SONNET" in eng and "else -> SONNET_MODEL" in eng and "HAIKU -> JUDGE_MODEL" in eng, "Sonnet is the default engine; Opus, Haiku, Groq by choice")
+check("else -> SONNET" in read("dictate/MaStyleLang.kt") and "else -> SONNET_MODEL" in eng and "HAIKU -> JUDGE_MODEL" in eng, "Sonnet is the default engine; Opus, Haiku, Groq by choice")
 check("fun active(c: Context): Boolean = false" in t, "training mode is off for good")
 check("MaReTraining.run(" not in read("dictate/MaReChat.kt") and "reChatAnthropic(context, p, status = status)" in read("dictate/MaReChat.kt"), "RE chat asks Sonnet")
 dc = read("dictate/DictateController.kt")
 check("MaReTraining.run(" in dc and "!MaReTraining.supervising" in dc, "RE instructions go through training; Opus's own calls are not rerouted")
-check('"Training mode"' not in read("dictate/ui/MaFeatureRow.kt") and "MaReEngine.setEngine(e)" in read("dictate/ui/MaFeatureRow.kt"), "long press: the four engines, no training switch")
+check('"Training mode"' not in read("dictate/ui/MaFeatureRow.kt") and "MaReEngine.setEngine(context, e, reLang)" in read("dictate/ui/MaFeatureRow.kt"), "long press: the four engines, no training switch")
 dcx = read("dictate/DictateController.kt")
 check("MaReEngine.canFallBack(context)" in dcx and "MaReEngine.groqAsk(context, MaReEngine.FALLBACK_SYSTEM" in dcx and "requestRewordRawDirect(" in dcx, "Qwen answers only when Sonnet failed, with the same prompt")
 if fail:

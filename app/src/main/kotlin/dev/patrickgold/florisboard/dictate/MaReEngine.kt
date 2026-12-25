@@ -77,22 +77,30 @@ object MaReEngine {
      * The AI engine of "Auto correction and AI" (Marko, 23.11.2026: "Sonnet is the engine through API called default one.
      * Groq is backup if Sonnet is not working ... I choose Groq or Sonnet or Opus to use with my API"). One choice, made in
      * Settings > Auto correction and AI or on the model row of the box: Sonnet (default), Opus, Haiku, or Groq (Qwen).
+     * Since TTL1 (25.12.2026) the choice is made per language, see [engine].
      * Whatever Anthropic model is chosen, Groq answers when it fails (reChatAnthropic), with the same prompt.
      * Old stored values (anthropic_auto, anthropic, empty) read as Sonnet. [override] is kept for old callers and ignored.
      */
-    @Volatile private var picked: String? = null
+    /**
+     * TTL1 (Marko, 25.12.2026): the engine is kept PER LANGUAGE, one for Croatian (H) and one for English (E), in
+     * MaStyleBox / MaStyleLang. [engine] with no language is the engine of the language the dictation keys are on now
+     * (MaLanguage.dictation()): what RE outside the box uses. A request of the box carries its own engine ([Pinned]).
+     */
+    fun engine(lang: String = MaLanguage.dictation()): String = MaStyleBox.engineOf(lang)
 
-    fun engine(): String = when (picked ?: prefs.dictate.maReEngine.get()) {
-        OPUS -> OPUS
-        HAIKU -> HAIKU
-        QWEN, "groq" -> QWEN
-        else -> SONNET
+    /** Sets the engine of ONE language (the other one keeps its own). */
+    fun setEngine(c: Context, e: String, lang: String = MaLanguage.dictation()) = MaStyleBox.setEngineOf(c, e, lang)
+
+    /** The single engine of an install from before TTL1 (the pref maReEngine), read only to copy it to both languages. */
+    fun oldEngine(): String = MaStyleLang.engineName(runCatching { prefs.dictate.maReEngine.get() }.getOrNull())
+
+    /** The engine one request runs on, carried by the request itself: nothing global can change it while it runs. */
+    class Pinned(val engine: String) : kotlin.coroutines.AbstractCoroutineContextElement(Pinned) {
+        companion object Key : kotlin.coroutines.CoroutineContext.Key<Pinned>
     }
 
-    fun setEngine(e: String) {
-        picked = e
-        MaReChat.scope.launch { prefs.dictate.maReEngine.set(e) }
-    }
+    /** The engine of the request that is running: its own ([Pinned]) when it carries one, else [engine]. */
+    suspend fun here(): String = kotlin.coroutines.coroutineContext[Pinned]?.engine?.let { MaStyleLang.engineName(it) } ?: engine()
 
     fun isQwen() = engine() == QWEN
 
@@ -123,7 +131,7 @@ object MaReEngine {
     /** The Anthropic model for this request: fixed, or (Auto) judged by Haiku from the request itself. */
     @Suppress("UNUSED_PARAMETER")
     suspend fun anthropicModel(c: Context, request: String, memoryWork: Boolean = false): String =
-        (when (engine()) { OPUS -> OPUS_MODEL; HAIKU -> JUDGE_MODEL; else -> SONNET_MODEL }).also { lastChoice = it }
+        (when (here()) { OPUS -> OPUS_MODEL; HAIKU -> JUDGE_MODEL; else -> SONNET_MODEL }).also { lastChoice = it }
 
     /** Qwen answers instead of Sonnet only when Sonnet failed and RE has its own Groq key. */
     fun canFallBack(c: Context) = hasQwenKey(c)

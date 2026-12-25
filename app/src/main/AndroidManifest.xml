@@ -125,6 +125,7 @@
                 <action android:name="dev.ttt.remote.TYPE"/>
                 <action android:name="dev.ttt.remote.STATUS"/>
                 <action android:name="dev.ttt.remote.RE_ENGINE"/>
+                <action android:name="dev.ttt.remote.STYLE"/>
                 <action android:name="dev.ttt.remote.RE_ASK"/>
                 <action android:name="dev.ttt.engines.EXPORT_UI"/>
                 <action android:name="dev.ttt.engines.TAKES_ADDRESS"/>

@@ -48,6 +48,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import dev.patrickgold.jetpref.datastore.model.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -118,11 +119,85 @@ object MaStyleBox {
 
     private fun p(c: Context) = c.applicationContext.getSharedPreferences("ma_style_box", Context.MODE_PRIVATE)
 
-    /** The Style badge: on or off. Read through [migrate], so an install from before the steps keeps what it had. */
-    fun on(c: Context): Boolean { migrate(c); return p(c).getBoolean("on", false) }
-    fun setOn(c: Context, v: Boolean) { p(c).edit().putBoolean("on", v).apply(); badge = v; shown = provider(c) }
-    var badge by mutableStateOf<Boolean?>(null)
-    fun badgeOn(c: Context): Boolean = badge ?: on(c).also { badge = it }
+    // ---- ONE SETTING PER LANGUAGE (TTL1, Marko, 25.12.2026): "TTT must have settings for Opus correction, or any other
+    // model that corrects the text automatically, styling and grammar, separately for Croatian and English. Now when I long
+    // press ... E and switch to Opus, Opus is on for both languages. This is not the way I want it to work."
+    // The switch, the engine in force and the ticked engines exist once for Croatian (H) and once for English (E). The rule
+    // is MaStyleLang (plain Kotlin, MaStyleLangTest); this object is its store on the phone and its Compose state. Every
+    // function below takes the language; left out, it is the language of the dictation key in use (MaLanguage.dictation()).
+
+    /** The language a call means when it names none: the one H or E set last (what the recorder's language badge shows). */
+    fun lang(): String = MaLanguage.dictation()
+
+    /** The stored values, in memory after the first read, so the engine can be read without a Context (MaReEngine). */
+    private val mem = java.util.concurrent.ConcurrentHashMap<String, String>()
+    @Volatile private var ready = false
+    @Volatile private var storeCtx: Context? = null
+
+    private val disk = object : MaStyleLang.Store {
+        override fun get(key: String): String? = mem[key]
+        override fun put(values: Map<String, String>) {
+            mem.putAll(values)
+            val app = storeCtx ?: return
+            val sp = p(app)
+            // A change made before the copy could be written (the settings not loaded yet): the whole view is written now.
+            val all = if (sp.getString("split", null) != "1") { mem["split"] = "1"; ready = true; HashMap(mem) } else values
+            sp.edit().apply { for ((k, v) in all) putString(k, v) }.apply()
+        }
+    }
+
+    /** Called once the app's settings are loaded (FlorisApplication), and by the first read: makes the one-time copy. */
+    fun attach(c: Context) { store(c) }
+
+    private fun store(c: Context): MaStyleLang.Store {
+        if (!ready) synchronized(mem) { if (!ready) load(c.applicationContext) }
+        return disk
+    }
+
+    /**
+     * Reads the file once. An install from before TTL1 has ONE setting (the pref "on", the engine maReEngine, the ticked
+     * "steps"): it is copied to BOTH languages, once, so nothing changes until he changes one. The copy needs the old
+     * engine, so it waits for the app's settings to be loaded; until then both languages show the old single setting.
+     */
+    private fun load(app: Context) {
+        storeCtx = app
+        val sp = p(app)
+        migrate(app)
+        mem.clear()
+        for ((k, v) in sp.all) if (v is String) mem[k] = v
+        if (MaStyleLang.isSplit(disk)) { ready = true; return }
+        val loaded = (app as? dev.patrickgold.florisboard.FlorisApplication)?.preferenceStoreLoaded?.value ?: true
+        val oldOn = sp.getBoolean("on", false)
+        val oldEngine = MaReEngine.oldEngine()
+        val oldSteps = sp.getString("steps", null)
+        if (loaded) {
+            MaStyleLang.split(disk, oldOn, oldEngine, oldSteps)
+            MaLog.add("box", "style per language: the old setting (on=$oldOn, $oldEngine, ticked=$oldSteps) copied to Croatian and English")
+            ready = true
+        } else {
+            storeCtx = null                                   // nothing is written yet
+            MaStyleLang.split(disk, oldOn, oldEngine, oldSteps)
+            mem.remove("split")
+            storeCtx = app
+        }
+    }
+
+    /** The engine of one language without a Context (MaReEngine.engine): from memory; before the first read, the old one. */
+    fun engineOf(lang: String = lang()): String =
+        if (mem.containsKey("engine_" + MaStyleLang.lang(lang))) MaStyleLang.engine(disk, lang) else MaReEngine.oldEngine()
+
+    /** The engine of one language is changed (the box's model row, Settings, the RE key's panel): that language only. */
+    fun setEngineOf(c: Context, e: String, lang: String = lang()) {
+        MaStyleLang.setEngine(store(c), lang, e)
+        engineChanged(e, lang)
+    }
+
+    /** The Style switch of one language: on or off. */
+    fun on(c: Context, lang: String = lang()): Boolean = MaStyleLang.on(store(c), lang)
+    fun setOn(c: Context, v: Boolean, lang: String = lang()) {
+        MaStyleLang.setOn(store(c), lang, v); shownBy[MaStyleLang.lang(lang)] = provider(c, lang)
+    }
+    fun badgeOn(c: Context, lang: String = lang()): Boolean = shownProvider(c, lang) != OFF
 
     // ---- STYLING STEPS (Marko, 13.12.2026): "I don't want three options ... in settings, I can select multiple options and
     // then I circle through options ... how much option I selected, that much steps I have ... by default, there is opus
@@ -130,7 +205,7 @@ object MaStyleBox {
     // The engines he ticks in Settings > Auto correction and AI are the badge's steps: a tap goes OFF -> each ticked engine
     // in order -> OFF, so the badge has (ticked + 1) steps. Default: Opus ticked, styling off. A step is the AI engine
     // (MaReEngine: opus, sonnet, haiku, qwen = Groq); the model id behind each family is MaReEngine's. Was (28.11.2026):
-    // three fixed steps OFF -> ANTHROPIC -> GROQ.
+    // three fixed steps OFF -> ANTHROPIC -> GROQ. Since TTL1 (25.12.2026) each language has its own ticked engines.
     const val OFF = "off"
     const val ANTHROPIC = "anthropic"
     const val GROQ = "groq"
@@ -142,34 +217,31 @@ object MaStyleBox {
      * Once per install, before the first read (13.12.2026). A fresh install: Opus ticked, styling off. An install from before:
      * the badge stays as it was (on stays on, with the engine in force), and the ticked engines are Opus plus that engine,
      * so what was in force is still one of the steps (ANTHROPIC with Sonnet = Opus and Sonnet ticked; GROQ = Opus and Groq).
+     * This is the OLD single setting; [load] copies it to both languages after it (TTL1).
      */
     @Volatile private var migrated = false
     private fun migrate(c: Context) {
         if (migrated) return
         val sp = p(c)
-        if (!sp.contains("steps")) {
+        if (!sp.contains("steps") && sp.getString("split", null) != "1") {
             val pi = runCatching { c.packageManager.getPackageInfo(c.packageName, 0) }.getOrNull()
             val fresh = pi == null || pi.firstInstallTime == pi.lastUpdateTime
             val wasOn = !fresh && sp.getBoolean("on", true)     // before the steps, "on" defaulted to true
-            val ticked = linkedSetOf(MaReEngine.OPUS).apply { if (wasOn) add(MaReEngine.engine()) }
+            val ticked = linkedSetOf(MaReEngine.OPUS).apply { if (wasOn) add(MaReEngine.oldEngine()) }
             sp.edit().putBoolean("on", wasOn).putString("steps", ENGINES.filter { it in ticked }.joinToString(",")).apply()
             MaLog.add("box", "style steps: ${if (fresh) "fresh install" else "from before"}, on=$wasOn, ticked=$ticked")
         }
         migrated = true
     }
 
-    /** The engines he ticked, in badge order; never empty (Opus when nothing is). */
-    fun ticked(c: Context): List<String> {
-        migrate(c)
-        val set = p(c).getString("steps", MaReEngine.OPUS).orEmpty().split(',').map { it.trim() }.toSet()
-        return ENGINES.filter { it in set }.ifEmpty { listOf(MaReEngine.OPUS) }
-    }
+    /** The engines he ticked for one language, in badge order; never empty (Opus when nothing is). */
+    fun ticked(c: Context, lang: String = lang()): List<String> = MaStyleLang.ticked(store(c), lang)
 
-    /** Ticks or unticks one engine; the last one cannot be unticked (OFF plus nothing would not be a switch). */
-    fun setTicked(c: Context, e: String, v: Boolean): Boolean {
-        val now = ticked(c).toMutableSet()
-        if (v) now.add(e) else if (now.size > 1) now.remove(e) else return false
-        p(c).edit().putString("steps", ENGINES.filter { it in now }.joinToString(",")).apply()
+    /** Ticks or unticks one engine of one language; the last one cannot be unticked (OFF plus nothing would not be a switch). */
+    fun setTicked(c: Context, e: String, v: Boolean, lang: String = lang()): Boolean {
+        if (!MaStyleLang.setTicked(store(c), lang, e, v)) return false
+        val set = MaStyleLang.ticked(store(c), lang)
+        MaLog.add("box", "style steps ${MaStyleLang.badge(lang)}: ${set.joinToString(",")}")
         stepsVersion++
         return true
     }
@@ -177,37 +249,38 @@ object MaStyleBox {
     /** Bumped when the ticked engines change, so the badge and the panel redraw. */
     var stepsVersion by mutableStateOf(0)
 
-    /** The badge's steps: OFF, then every ticked engine. */
-    fun steps(c: Context): List<String> = listOf(OFF) + ticked(c)
+    /** The badge's steps in one language: OFF, then every engine ticked for it. */
+    fun steps(c: Context, lang: String = lang()): List<String> = MaStyleLang.steps(store(c), lang)
 
-    /** The step in force: OFF, or the engine styling uses now. */
-    fun provider(c: Context): String = if (!on(c)) OFF else MaReEngine.engine()
+    /** The step in force in one language: OFF, or the engine its dictations are styled with. */
+    fun provider(c: Context, lang: String = lang()): String = MaStyleLang.provider(store(c), lang)
 
-    /** What the badge and the panel show; null until read once. */
-    var shown by mutableStateOf<String?>(null)
-    fun shownProvider(c: Context): String = shown ?: provider(c).also { shown = it }
+    /** What the badge and the panel show, per language; empty until read once. */
+    private val shownBy = androidx.compose.runtime.mutableStateMapOf<String, String>()
+    fun shownProvider(c: Context, lang: String = lang()): String {
+        val l = MaStyleLang.lang(lang)
+        return shownBy[l] ?: provider(c, l).also { shownBy[l] = it }
+    }
 
-    /** Puts a step in force: OFF, or styling on with that engine. Old names: ANTHROPIC = Opus, GROQ = Groq. */
-    fun setProvider(c: Context, v: String) {
+    /** Puts a step in force in ONE language: OFF, or styling on with that engine. Old names: ANTHROPIC = Opus, GROQ = Groq. */
+    fun setProvider(c: Context, v: String, lang: String = lang()) {
+        val l = MaStyleLang.lang(lang)
         val e = when (v) { ANTHROPIC -> MaReEngine.OPUS; GROQ -> MaReEngine.QWEN; else -> v }
-        if (e == OFF) {
-            p(c).edit().putBoolean("on", false).apply(); badge = false
-        } else {
-            p(c).edit().putBoolean("on", true).apply(); badge = true
-            MaReEngine.setEngine(e); engine = e
-        }
-        shown = e
+        MaStyleLang.setProvider(store(c), l, e)
+        if (e != OFF && l == this.lang) engine = e           // the box in front holds a dictation of that language
+        shownBy[l] = e
+        MaLog.add("box", "style ${MaStyleLang.badge(l)}: $e")
     }
 
-    /** The AI engine was changed elsewhere (the box's model row, Settings): the badge shows it when styling is on. */
-    fun engineChanged(e: String) { if (shown != null && shown != OFF) shown = e }
-
-    /** The next step after [v]: the one after it among the steps; an engine in force that is not ticked goes to OFF. */
-    fun nextProvider(c: Context, v: String): String {
-        val s = steps(c)
-        val i = s.indexOf(v)
-        return if (i < 0) OFF else s[(i + 1) % s.size]
+    /** The AI engine of one language was changed elsewhere (the box's model row, Settings): its badge shows it when styling is on. */
+    fun engineChanged(e: String, lang: String = lang()) {
+        val l = MaStyleLang.lang(lang)
+        if (shownBy[l] != null && shownBy[l] != OFF) shownBy[l] = e
+        if (l == this.lang) engine = e
     }
+
+    /** The next step after [v] in one language: the one after it among its steps; an engine not ticked there goes to OFF. */
+    fun nextProvider(c: Context, v: String, lang: String = lang()): String = MaStyleLang.nextProvider(store(c), lang, v)
 
     /** The name of a step: off, or the engine (Groq with its model). */
     fun modelLabel(c: Context, v: String = provider(c)): String = when (v) {
@@ -244,11 +317,11 @@ object MaStyleBox {
     fun repromptWindowClosed() {
         windows = (windows - 1).coerceAtLeast(0)
         reprompting = windows > 0
-        if (!reprompting) MaLog.add("box", "reprompt over: styling back to ${provider(appCtx ?: return)}")
+        if (!reprompting) MaLog.add("box", "reprompt over: styling back to ${provider(appCtx ?: return)} (${MaStyleLang.badge(lang())})")
     }
 
     /** What the badge shows right now: OFF while reprompting, else his choice. */
-    fun badgeProvider(c: Context): String = if (reprompting) OFF else shownProvider(c)
+    fun badgeProvider(c: Context, lang: String = lang()): String = if (reprompting) OFF else shownProvider(c, lang)
 
     var original by mutableStateOf("")
     var styled by mutableStateOf("")
@@ -257,6 +330,10 @@ object MaStyleBox {
     var writing by mutableStateOf(false)
     var status by mutableStateOf("")
     var engine by mutableStateOf(MaReEngine.SONNET)
+
+    /** The language of the dictation in the box (TTL1): its engine writes here, the model row changes that language only. */
+    var lang by mutableStateOf(MaStyleLang.HR)
+        private set
     private var pkg: String? = null
     private var fieldId = 0
     private var replace = false
@@ -307,14 +384,18 @@ object MaStyleBox {
     fun hasStyle(): Boolean = styled.isNotBlank() || styling
 
     /** The card names (13.12.2026): Original, Style 1, Reprompt 2, Reprompt 3 ... (Reprompt 1 when there is no Style). */
-    fun replyName(i: Int): String = "Reprompt ${i + 1 + (if (hasStyle()) 1 else 0)}"
+    fun replyName(
+        i: Int,
+    ): String = "Reprompt ${i + 1 + (if (hasStyle()) 1 else 0)}"
 
     /** What a card says about its writer: the model, and when Groq stood in for Anthropic, that too. */
     private fun writer(who: String): String =
         if (engine != MaReEngine.QWEN && MaReEngine.lastAnswered.startsWith("groq:")) "Groq (backup)" else who
 
     private fun open(context: Context) {
-        engine = MaReEngine.engine()
+        // The language of the key the dictation came from (H or E); from the RE key, the one the language badge shows.
+        lang = MaLanguage.dictation()
+        engine = MaStyleLang.engine(store(context), lang)
         context.startActivity(
             Intent(context.applicationContext, MaStyleBoxActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION),
@@ -368,16 +449,18 @@ object MaStyleBox {
 
     private fun ctx() = MaReChat.Ctx(pkg, MaReChat.person, null, field = null)
 
-    private suspend fun ask(app: Context, msgs: List<MaReChat.Msg>): String {
-        val a = withContext(Dispatchers.IO) { MaReChat.ask(app, msgs, ctx()) { s -> MaReChat.scope.launch(Dispatchers.Main) { status = s } } }
+    private suspend fun ask(app: Context, msgs: List<MaReChat.Msg>, use: String = engine): String {
+        // The request carries its own engine (TTL1): the one of the box's language, as the model row shows it, whatever
+        // the other language's setting is and whatever key he presses while it runs.
+        val a = withContext(Dispatchers.IO + MaReEngine.Pinned(use)) { MaReChat.ask(app, msgs, ctx()) { s -> MaReChat.scope.launch(Dispatchers.Main) { status = s } } }
         val m = MaReChat.Msg(false, a)
         // One line break between paragraphs, never an empty line (Marko 23.11.2026), whatever the guide says.
         return MaPhoneStyle.singleLineBreaks((m.draft ?: m.shown).trim())
     }
 
-    /** adb matrix (EngineMatrix, 28.11.2026): the Style tab's exact request for [text], with the engine set now. */
-    suspend fun styleForTest(app: Context, text: String): String =
-        ask(app, listOf(MaReChat.Msg(true, MaReSession.FIELD_PREFIX + text), MaReChat.Msg(true, STYLE_ASK)))
+    /** adb matrix (EngineMatrix, 28.11.2026): the Style tab's exact request for [text] on [use]; his setting is not touched. */
+    suspend fun styleForTest(app: Context, text: String, use: String = engine): String =
+        ask(app, listOf(MaReChat.Msg(true, MaReSession.FIELD_PREFIX + text), MaReChat.Msg(true, STYLE_ASK)), use)
 
     /** Writes the Style tab from Original with the chosen model. */
     fun style(app: Context) {
@@ -477,7 +560,8 @@ object MaStyleBox {
 
     fun pickEngine(app: Context, e: String) {
         if (e == engine) return
-        MaReEngine.setEngine(e); engine = e; engineChanged(e)
+        // The model row changes the engine of the language of the dictation in the box, and only that one (TTL1).
+        setEngineOf(app, e, lang); engine = e
         // On Style, the other model writes it again; elsewhere the choice waits for the next request.
         if (tab == STYLE && !styling) { styled = ""; style(app) }
     }
@@ -698,7 +782,11 @@ private fun StyleBoxScreen(onType: (String, String) -> Unit, onClose: () -> Unit
                 )
             }
             // ---- the model row, as in a chat app: one is lit, a tap changes it
+            // TTL1 (25.12.2026): the row is the engine of the language of the dictation in the box (HR or ENG, written first);
+            // a tap changes that language only.
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(MaStyleLang.badge(b.lang), color = MaHost.Muted, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+                    modifier = Modifier.padding(horizontal = 6.dp))
                 for (e in listOf(MaReEngine.SONNET, MaReEngine.OPUS, MaReEngine.HAIKU, MaReEngine.QWEN)) {
                     val sel = b.engine == e
                     MaHostKey(
@@ -799,7 +887,12 @@ private fun VersionCard(
 internal fun MaStyleBadge(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     // While he reprompts (13.12.2026) the badge says STYLE off and a tap does nothing: his choice comes back on close.
-    val pv = MaStyleBox.badgeProvider(context)
+    // TTL1 (Marko, 25.12.2026): the badge is the setting of the language being dictated (H = Croatian, E = English, the
+    // language badge beside it on the recorder says which); a tap changes that language only.
+    val prefs by dev.patrickgold.florisboard.app.FlorisPreferenceStore
+    val code by prefs.dictate.activeInputLanguage.collectAsState()
+    val lang = MaStyleLang.lang(code)
+    val pv = MaStyleBox.badgeProvider(context, lang)
     val on = pv != MaStyleBox.OFF
     val paused = MaStyleBox.reprompting
     Text(
@@ -814,6 +907,6 @@ internal fun MaStyleBadge(modifier: Modifier = Modifier) {
         color = if (on) MaHost.Gold else MaHost.Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false,
         modifier = modifier.clip(RoundedCornerShape(6.dp))
             .border(1.dp, if (on) MaHost.Gold else MaHost.Muted.copy(alpha = 0.5f), RoundedCornerShape(6.dp))
-            .clickable(enabled = !paused) { MaStyleBox.setProvider(context, MaStyleBox.nextProvider(context, pv)) }.padding(horizontal = 5.dp, vertical = 1.dp),
+            .clickable(enabled = !paused) { MaStyleBox.setProvider(context, MaStyleBox.nextProvider(context, pv, lang), lang) }.padding(horizontal = 5.dp, vertical = 1.dp),
     )
 }

@@ -4841,7 +4841,7 @@ object DictateController {
         maAppContext = context.applicationContext
         // Groq chosen as the engine (23.11.2026): it answers itself, with the same prompt. Without a Groq key it says so
         // (28.11.2026): before, it fell through to Sonnet without a word, so "Groq" was really Anthropic.
-        if (MaReEngine.isQwen()) {
+        if (MaReEngine.here() == MaReEngine.QWEN) {
             return MaReEngine.groqAsk(context, MaReEngine.FALLBACK_SYSTEM, userContent, status)
         }
         val model = MaReEngine.anthropicModel(context, userContent, memoryWork)

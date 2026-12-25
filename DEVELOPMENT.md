@@ -11472,3 +11472,17 @@ The three nets, in order: the guard (the store cannot die this way), `setQuietly
 
 Measured: see the build's entry in TAKEOVER.md for the adb PREFS_TEST figures.
 
+
+## 25.12.2026 – TTL1: the style setting was one for both languages
+
+**Symptom (Marko):** "when I long press the action button in my keyboard called E and switch to Opus, Opus is on for both languages. This is not the way I want it to work."
+
+**Cause:** the STYLE row was drawn in the long-press panel of H and of E, but it read and wrote one setting: `MaStyleBox.provider(c)` was `if (!on(c)) OFF else MaReEngine.engine()`, with one pref "on", one engine (`prefs.dictate.maReEngine`) and one list of ticked engines. The panel knew its language (`lang`) and did not pass it.
+
+**Decision:** one module, `MaStyleLang`, holds the rule for both languages (switch, engine, ticked engines, the steps, the one-time copy) over a small store interface, so it is tested without a phone; `MaStyleBox` is the store on the phone (file ma_style_box) and every style function takes the language. A request made by the box carries its engine in the coroutine context (`MaReEngine.Pinned`), so nothing global decides who answers while it runs.
+
+**Rejected:** two copies of the old functions (`onHr`, `onEn` ...): the next change would be made in one of them. A global "language in force" variable read at request time: a key pressed while a request runs would change who answers it (rule 11). A third, separate engine for RE outside the box: three engines where he asked for two; RE outside the box uses the engine of the language the dictation keys are on, and the RE panel's title says which.
+
+**The copy:** an install from before has one setting; at the first start (after the settings are loaded, because the old engine is a pref) it is copied to both languages, once (key "split"). Until the settings are loaded both languages show the old setting and nothing is written.
+
+**Tests:** `MaStyleLangTest` (12, red first as an unresolved reference, then green), `scripts/test_host_rules.py` NO DOWNGRADES TTL1 (11 checks), the pins of test_dictation_never_lost.py, test_reprompt_no_style.py and test_re_training.py moved to the per-language calls. Not tested on a screen: the cloud session has no phone and no emulator (CLOUD_REPORT.md lists the steps).

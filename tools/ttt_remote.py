@@ -13,7 +13,9 @@ ever leaves the phone through this; status shows counts only.
     python3 tools/ttt_remote.py status                  # version, RE engine, H/E engines, key counts per ring, state
     python3 tools/ttt_remote.py type "text"             # TTT types into the focused field
     python3 tools/ttt_remote.py re "reply to Ana ..." [--engine qwen|opus|sonnet|anthropic_auto]
-    python3 tools/ttt_remote.py engine qwen             # set the RE engine
+    python3 tools/ttt_remote.py engine en opus          # the AI engine of ONE language (hr | en): opus | sonnet | haiku | qwen
+    python3 tools/ttt_remote.py style                   # the style setting of both languages: step in force, engine, ticked
+    python3 tools/ttt_remote.py style en opus           # one language's step: off | opus | sonnet | haiku | qwen (the other stays)
     python3 tools/ttt_remote.py compare [--engines qwen,opus] [--only hr_late,en_fix]   # MaReCompare, prints a table
     python3 tools/ttt_remote.py shot out.png            # screenshot
     python3 tools/ttt_remote.py ui                      # texts on screen with tap centres
@@ -21,6 +23,7 @@ ever leaves the phone through this; status shows counts only.
     python3 tools/ttt_remote.py install 642             # release build-642 from GitHub, adb install -r (never uninstall)
     python3 tools/ttt_remote.py log                     # files/engines_log.txt
     python3 tools/ttt_remote.py box open "text"         # the style box as after a dictation of "text" (real Style request)
+    python3 tools/ttt_remote.py box open "text" --lang en   # ... as a dictation made with E (hr = with H)
     python3 tools/ttt_remote.py box reprompt "make it shorter"   # one instruction; its answer is added to the thread
     python3 tools/ttt_remote.py box state               # the thread: every card (name, writer, text)
     python3 tools/ttt_remote.py claude "MAC_SES3" "text" # a Claude Code session writes into Marko's RE chat (MaClaudeLink)
@@ -165,7 +168,15 @@ def main(argv):
     elif cmd == "type":
         print(call("dev.ttt.remote.TYPE", 20, t=" ".join(pos)))
     elif cmd == "engine":
-        print(call("dev.ttt.remote.RE_ENGINE", 20, e=pos[0]))
+        # TTL1 (25.12.2026): the engine is kept per language, so the language comes first: engine hr|en <engine>.
+        if len(pos) != 2 or pos[0] not in ("hr", "en"):
+            sys.exit("engine <hr|en> <opus|sonnet|haiku|qwen>   (one engine per language since 25.12.2026)")
+        print(call("dev.ttt.remote.RE_ENGINE", 20, l=pos[0], e=pos[1]))
+    elif cmd == "style":
+        # The style setting of one language (TTL1): style -> both; style en -> both; style en opus -> English only.
+        if pos and pos[0] not in ("hr", "en"):
+            sys.exit("style [hr|en] [off|opus|sonnet|haiku|qwen]")
+        print(json.dumps(call("dev.ttt.remote.STYLE", 20, l=pos[0] if pos else None, v=pos[1] if len(pos) > 1 else None), indent=1))
     elif cmd == "re":
         r = call("dev.ttt.remote.RE_ASK", 180, t=" ".join(pos), e=opt.get("engine"))
         print(f"[{r.get('model') or opt.get('engine', '')}] {r.get('ms')} ms" + (f" ERROR {r['error']}" if r.get("error") else ""))
@@ -228,7 +239,7 @@ def main(argv):
     elif cmd == "box":
         # The style box as a thread (13.12.2026): open / reprompt / state.
         op = pos[0] if pos else "state"
-        print(json.dumps(call("dev.ttt.remote.BOX", 30, op=op, t=" ".join(pos[1:]) or None), indent=1, ensure_ascii=False))
+        print(json.dumps(call("dev.ttt.remote.BOX", 30, op=op, t=" ".join(pos[1:]) or None, l=opt.get("lang")), indent=1, ensure_ascii=False))
     elif cmd == "log":
         print(adb("shell", "cat", f"{FILES}/engines_log.txt"))
     else:

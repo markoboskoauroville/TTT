@@ -184,6 +184,9 @@ class EngineDebugReceiver : BroadcastReceiver() {
                             dev.patrickgold.florisboard.dictate.MaReGithub.RING)) rings.put(r, (if (r == "google_chirp") EngineKeys.lines(app, r) else EngineKeys.ownLines(app, r)).size)
                         remoteOut(app, i, JSONObject().put("versionCode", v)
                             .put("reEngine", dev.patrickgold.florisboard.dictate.MaReEngine.engine())
+                            // TTL1 (25.12.2026): the style setting per language: the step in force (off or the engine).
+                            .put("styleHr", dev.patrickgold.florisboard.dictate.MaStyleBox.provider(app, "hr"))
+                            .put("styleEn", dev.patrickgold.florisboard.dictate.MaStyleBox.provider(app, "en"))
                             .put("reChat", dev.patrickgold.florisboard.dictate.MaReChat.chatOn(app))
                             .put("reTraining", dev.patrickgold.florisboard.dictate.MaReTraining.active(app))
                             .put("reTrainingLast", dev.patrickgold.florisboard.dictate.MaReTraining.lastSummary)
@@ -301,7 +304,11 @@ class EngineDebugReceiver : BroadcastReceiver() {
                         val t = i.getStringExtra("t").orEmpty()
                         val o = kotlinx.coroutines.withContext(Dispatchers.Main) {
                             when (i.getStringExtra("op") ?: "state") {
-                                "open" -> JSONObject().put("ok", true).put("app", DictateController.openBoxForTest(app, t) ?: "no field in front")
+                                "open" -> {
+                                    // l=hr|en (TTL1): as a dictation made with H or with E; without it, the language the keys are on.
+                                    i.getStringExtra("l")?.takeIf { it == "hr" || it == "en" }?.let { dev.patrickgold.florisboard.dictate.MaLanguage.setNow(it) }
+                                    JSONObject().put("ok", true).put("app", DictateController.openBoxForTest(app, t) ?: "no field in front")
+                                }
                                 "reprompt" -> { box.reprompt(app, t); JSONObject().put("ok", t.isNotBlank()) }
                                 else -> box.threadJson().put("ok", true)
                             }
@@ -310,9 +317,28 @@ class EngineDebugReceiver : BroadcastReceiver() {
                     }
                     "dev.ttt.remote.RE_ENGINE" -> {
                         val e = i.getStringExtra("e").orEmpty()
-                        val ok = e in listOf("anthropic_auto", "opus", "sonnet", "qwen")
-                        if (ok) { val prefs by dev.patrickgold.florisboard.app.FlorisPreferenceStore; prefs.dictate.maReEngine.set(e) }
-                        remoteOut(app, i, JSONObject().put("ok", ok).put("reEngine", dev.patrickgold.florisboard.dictate.MaReEngine.engine()))
+                        // TTL1 (25.12.2026): the engine is kept per language, so the command takes one: l=hr or l=en.
+                        val l = i.getStringExtra("l")
+                        val ok = e in listOf("opus", "sonnet", "haiku", "qwen") && l in listOf("hr", "en")
+                        if (ok) kotlinx.coroutines.withContext(Dispatchers.Main) { dev.patrickgold.florisboard.dictate.MaReEngine.setEngine(app, e, l!!) }
+                        remoteOut(app, i, JSONObject().put("ok", ok).put("error", if (ok) "" else "engine opus|sonnet|haiku|qwen and language hr|en")
+                            .put("engineHr", dev.patrickgold.florisboard.dictate.MaReEngine.engine("hr"))
+                            .put("engineEn", dev.patrickgold.florisboard.dictate.MaReEngine.engine("en")))
+                    }
+                    "dev.ttt.remote.STYLE" -> {
+                        // TTL1 (25.12.2026): the style setting of ONE language. l=hr|en, v=off|opus|sonnet|haiku|qwen puts that
+                        // step in force there (as a tap on its STYLE chip); without v it only reads. The answer shows both.
+                        val box = dev.patrickgold.florisboard.dictate.MaStyleBox
+                        val l = i.getStringExtra("l")
+                        val v = i.getStringExtra("v")
+                        val ok = (l == null && v == null) || (l in listOf("hr", "en") && (v == null || v == box.OFF || v in box.ENGINES))
+                        if (ok && l != null && v != null) kotlinx.coroutines.withContext(Dispatchers.Main) { box.setProvider(app, v, l) }
+                        val o = JSONObject().put("ok", ok).put("error", if (ok) "" else "language hr|en, step off|opus|sonnet|haiku|qwen")
+                        for (x in dev.patrickgold.florisboard.dictate.MaStyleLang.LANGS) o.put(x, JSONObject()
+                            .put("style", box.provider(app, x)).put("on", box.on(app, x))
+                            .put("engine", dev.patrickgold.florisboard.dictate.MaReEngine.engine(x))
+                            .put("ticked", box.ticked(app, x).joinToString(",")))
+                        remoteOut(app, i, o.put("dictating", dev.patrickgold.florisboard.dictate.MaLanguage.dictation()))
                     }
                     "dev.ttt.remote.RE_ASK" -> {
                         // One RE answer with the live context (the app and screen RE last saw), engine = his choice or e=...

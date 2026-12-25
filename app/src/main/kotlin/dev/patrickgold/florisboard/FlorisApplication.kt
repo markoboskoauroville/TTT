@@ -198,6 +198,8 @@ class FlorisApplication : Application() {
             DictateLegacyMigrator.restoreKeysFromVaultIfEmpty(this@FlorisApplication)
             DictateLegacyMigrator.reofferRateAndDonateIfNeeded()
             preferenceStoreLoaded.value = true
+            // TTL1 (25.12.2026): the old single style setting is copied to Croatian and English, once, now that it can be read.
+            runCatching { dev.patrickgold.florisboard.dictate.MaStyleBox.attach(this@FlorisApplication) }
             dev.patrickgold.florisboard.dictate.MaStartLog.mark("settings ready, keyboard can draw")
             // FAST START (9.12.2026): the word model, the address book, the place book, his corrections, the history
             // backfill, the settings sync and the Claude outbox are not needed to SHOW the keyboard. They used to run before

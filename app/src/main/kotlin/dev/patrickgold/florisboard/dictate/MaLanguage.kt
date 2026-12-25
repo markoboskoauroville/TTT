@@ -71,6 +71,17 @@ object MaLanguage {
     }
 
     /**
+     * The language of the dictation key in use: Croatian after H, English after E. It is [active] without the rule that
+     * an instruction is English, so a setting kept per language (the style setting, TTL1, 25.12.2026) does not jump to
+     * English while he speaks an instruction.
+     */
+    fun dictation(): String {
+        val prefs by FlorisPreferenceStore
+        val code = prefs.dictate.activeInputLanguage.get().substringBefore('-').lowercase()
+        return if (code == EN) EN else HR
+    }
+
+    /**
      * The badge shown wherever the language is displayed: **HR** or **ENG**.
      *
      * Three letters for English and two for Croatian, which is deliberately uneven. `EN` and `HR`

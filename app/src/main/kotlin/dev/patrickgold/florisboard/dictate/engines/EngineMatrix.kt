@@ -98,14 +98,12 @@ object EngineMatrix {
         val res = File(dir(c), "results.jsonl")
         if (running) { out("matrix already running"); return res }
         running = true
-        val keepEngine = MaReEngine.engine()
         try {
             val list = clips(c, only).filter { it.ref.isNotBlank() }
             for (run in 1..runs) for (clip in list) for (pv in providers) {
-                MaReEngine.setEngine(if (pv == "groq") MaReEngine.QWEN else MaReEngine.SONNET)
                 MaReEngine.lastAnswered = ""
                 val t0 = System.currentTimeMillis()
-                val r = runCatching { MaStyleBox.styleForTest(c, clip.ref) }
+                val r = runCatching { MaStyleBox.styleForTest(c, clip.ref, if (pv == "groq") MaReEngine.QWEN else MaReEngine.SONNET) }
                 val ms = System.currentTimeMillis() - t0
                 val line = JSONObject().put("kind", "style").put("clip", clip.name).put("lang", clip.lang).put("provider", pv)
                     .put("run", run).put("ok", r.isSuccess && !r.getOrNull().isNullOrBlank()).put("ms", ms)
@@ -116,7 +114,6 @@ object EngineMatrix {
                 out("style ${clip.name} $pv #$run: " + (if (r.isSuccess) "ok ${ms}ms by ${MaReEngine.lastAnswered}" else "FAIL " + r.exceptionOrNull()?.message?.take(80)))
             }
         } finally {
-            MaReEngine.setEngine(keepEngine)
             running = false
             out("style matrix done")
         }

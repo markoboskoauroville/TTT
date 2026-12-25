@@ -890,3 +890,5 @@ voices. Stopped here: a further build plus a full suite (~1 h) would not finish 
 > This is not the way I want it to work."
 
 **Status (25.12.2026):** saved first (cloud session, order CLOUD_TASK.md).
+
+**Status (25.12.2026, later):** built in the cloud session: one style setting per language (see the top of TAKEOVER.md and CLOUD_REPORT.md). Unit tests and compile green there; NOT tested on a phone or the emulator yet.

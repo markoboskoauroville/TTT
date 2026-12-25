@@ -126,7 +126,55 @@ check("The thread lives in the session object, not in the window (rule 26)",
       "val replies = mutableStateListOf<Step>()" in box and "var instruction by mutableStateOf(\"\")" in box
       and "var instruction by remember" not in scr)
 check("Settings: Auto correction and AI holds the style switch and the engine", '"Auto correction and AI"' in code(SRC / "app/settings/dictate/MaAutoScreen.kt")
-      and "MaStyleBox.setOn(" in code(SRC / "app/settings/dictate/MaAutoScreen.kt") and "MaReEngine.setEngine(e)" in code(SRC / "app/settings/dictate/MaAutoScreen.kt"))
+      and "MaStyleBox.setOn(" in code(SRC / "app/settings/dictate/MaAutoScreen.kt") and "MaReEngine.setEngine(ctx, e, lang)" in code(SRC / "app/settings/dictate/MaAutoScreen.kt"))
+# NO DOWNGRADES, TTL1 (Marko, 25.12.2026): "TTT must have settings for Opus correction, or any other model that corrects the
+# text automatically, styling and grammar, separately for Croatian and English. Now when I long press ... E and switch to
+# Opus, Opus is on for both languages. This is not the way I want it to work." The style setting is one per language, and
+# every place that shows or changes it says and uses its own language. The rule itself: MaStyleLangTest (CI).
+lng = code(SRC / "dictate/MaStyleLang.kt")
+auto = code(SRC / "app/settings/dictate/MaAutoScreen.kt")
+eng = code(SRC / "dictate/MaReEngine.kt")
+start = code(SRC / "FlorisApplication.kt")
+check("NO DOWNGRADES: the style setting is one per language in ONE module (switch, engine, ticked engines), no Android in it",
+      "object MaStyleLang" in lng and "val LANGS = listOf(HR, EN)" in lng and "import android" not in (SRC / "dictate/MaStyleLang.kt").read_text()
+      and all(("fun %s(s: Store, lang: String" % n) in lng for n in ("on", "setOn", "engine", "setEngine", "ticked", "setTicked", "steps", "provider", "setProvider", "nextProvider")))
+check("NO DOWNGRADES: nothing reads or writes the old single setting but the one-time copy",
+      [str(f.relative_to(SRC)) for f in SRC.rglob("*.kt") if "maReEngine" in code(f)] == ["dictate/MaReEngine.kt"] or
+      sorted(str(f.relative_to(SRC)) for f in SRC.rglob("*.kt") if "maReEngine" in code(f)) == ["app/AppPrefs.kt", "dictate/MaReEngine.kt"])
+check("NO DOWNGRADES: the old single setting is copied to both languages once, after the settings are loaded",
+      "fun split(s: Store, on: Boolean, engine: String?, steps: String?): Boolean" in lng and "if (isSplit(s)) return false" in lng
+      and "MaStyleLang.split(disk, oldOn, oldEngine, oldSteps)" in box and "preferenceStoreLoaded" in box
+      and start.index("preferenceStoreLoaded.value = true") < start.index("MaStyleBox.attach(this@FlorisApplication)"))
+check("NO DOWNGRADES: no style function of the box is without its language",
+      all(re.search(r"fun %s\(c: Context(, \w+: \w+)*, lang: String = lang\(\)\)" % n, box)
+          for n in ("on", "setOn", "ticked", "setTicked", "steps", "provider", "shownProvider", "setProvider", "nextProvider", "badgeProvider", "setEngineOf")))
+check("NO DOWNGRADES: the STYLE row of the H/E panel shows and changes the language of the key it was opened from",
+      "MaStyleBox.shownProvider(context, lang)" in row and "MaStyleBox.steps(context, lang)" in row and "MaStyleBox.setProvider(context, pv, lang)" in row
+      and '"STYLE " + dev.patrickgold.florisboard.dictate.MaStyleLang.badge(lang)' in row
+      and not re.search(r"MaStyleBox\.(shownProvider|steps|setProvider|provider|nextProvider)\(context(, pv)?\)", row))
+bdg = box[box.index("internal fun MaStyleBadge("):]
+check("NO DOWNGRADES: the recorder badge is the setting of the language being dictated, a tap changes that language only",
+      "prefs.dictate.activeInputLanguage.collectAsState()" in bdg and "val lang = MaStyleLang.lang(code)" in bdg
+      and "MaStyleBox.badgeProvider(context, lang)" in bdg and "MaStyleBox.setProvider(context, MaStyleBox.nextProvider(context, pv, lang), lang)" in bdg)
+check("NO DOWNGRADES: Settings has Croatian and English, each with its own switch, engine and badge steps",
+      "for (lang in dev.patrickgold.florisboard.dictate.MaStyleLang.LANGS)" in auto and "MaStyleBox.on(ctx, lang)" in auto
+      and "MaStyleBox.setOn(ctx, styleOn, lang)" in auto and "MaReEngine.engine(lang)" in auto and "MaReEngine.setEngine(ctx, e, lang)" in auto
+      and "MaStyleBox.ticked(ctx, lang)" in auto and "MaStyleBox.setTicked(ctx, e, !isOn, lang)" in auto
+      and '"AI: $langName (the $key key)"' in auto and '"Memory, skill and screen reading"' in auto)
+check("NO DOWNGRADES: the box's model row changes the engine of the language of the dictation in the box, and says which",
+      "lang = MaLanguage.dictation()" in box and "engine = MaStyleLang.engine(store(context), lang)" in box
+      and "setEngineOf(app, e, lang); engine = e" in box and "Text(MaStyleLang.badge(b.lang)" in scr)
+check("NO DOWNGRADES: a request of the box runs on the engine of its own language, whatever the other language holds",
+      "withContext(Dispatchers.IO + MaReEngine.Pinned(use))" in box and "coroutineContext[Pinned]" in eng
+      and "MaReEngine.here() == MaReEngine.QWEN" in ctrl2 and "when (here())" in eng)
+check("NO DOWNGRADES: a dictation is styled by the setting of the key it was made with (H = Croatian, E = English)",
+      "fun lang(): String = MaLanguage.dictation()" in box and "fun dictation(): String" in code(SRC / "dictate/MaLanguage.kt")
+      and "fun on(c: Context, lang: String = lang()): Boolean = MaStyleLang.on(store(c), lang)" in box)
+check("NO DOWNGRADES: the adb remote reads and sets the style of one language (rule 19: EngineJobs and ttt_remote together)",
+      '"dev.ttt.remote.STYLE"' in code(SRC / "dictate/engines/EngineJobs.kt") and "box.setProvider(app, v, l)" in code(SRC / "dictate/engines/EngineJobs.kt")
+      and "dev.ttt.remote.STYLE" in (ROOT / "app/src/main/AndroidManifest.xml").read_text()
+      and 'call("dev.ttt.remote.STYLE"' in (ROOT / "tools/ttt_remote.py").read_text()
+      and 'call("dev.ttt.remote.RE_ENGINE", 20, l=pos[0], e=pos[1])' in (ROOT / "tools/ttt_remote.py").read_text())
 appk = code(SRC / "FlorisApplication.kt")
 check("FAST START: the keyboard can draw before the word model, books, sync and model checks load; every step is timed (TTT-START)",
       appk.index("preferenceStoreLoaded.value = true") < appk.index("MaNgram.initialize(this@FlorisApplication)")

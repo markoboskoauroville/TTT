@@ -1647,7 +1647,7 @@ fun MaFeatureRow(
                     ) { fg ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(text = "re", color = fg, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                            Text(text = dev.patrickgold.florisboard.dictate.MaReEngine.letter(), color = fg, fontSize = 10.sp, modifier = Modifier.offset(x = 1.dp, y = 4.dp))
+                            Text(text = dev.patrickgold.florisboard.dictate.MaReEngine.letter(dev.patrickgold.florisboard.dictate.MaReEngine.engine(dev.patrickgold.florisboard.dictate.MaStyleLang.lang(activeLangCode))), color = fg, fontSize = 10.sp, modifier = Modifier.offset(x = 1.dp, y = 4.dp))
                             Icon(
                                 imageVector = Icons.Default.AutoAwesome,
                                 contentDescription = MaReprompt.NAME,
@@ -1657,8 +1657,11 @@ fun MaFeatureRow(
                         }
                     }
                     // The app's own panel (Marko, 13.11.2026), grown up from the RE key like the H/E engine panel.
+                    // TTL1 (25.12.2026): the engine is kept per language; this panel shows and changes the one of the language the
+                    // dictation keys are on now (the title says which), the one the box opens with from this key.
+                    val reLang = dev.patrickgold.florisboard.dictate.MaStyleLang.lang(activeLangCode)
                     if (reMenu) MaKeyPanel(
-                        title = "re", accent = MaRecordOutlineLive, anchor = reKeyRect[0], onDismiss = { reMenu = false },
+                        title = "re \u00b7 " + dev.patrickgold.florisboard.dictate.MaStyleLang.badge(reLang), accent = MaRecordOutlineLive, anchor = reKeyRect[0], onDismiss = { reMenu = false },
                         items = listOf(
                             // The engine of Auto correction and AI (23.11.2026): Sonnet by default; Groq is also the backup.
                             *listOf(
@@ -1667,8 +1670,8 @@ fun MaFeatureRow(
                                 dev.patrickgold.florisboard.dictate.MaReEngine.HAIKU to "Anthropic \u00b7 fastest",
                                 dev.patrickgold.florisboard.dictate.MaReEngine.QWEN to (if (dev.patrickgold.florisboard.dictate.MaReEngine.hasQwenKey(context)) "Qwen \u00b7 also the backup" else "no key yet"),
                             ).map { (e, sub) ->
-                                MaPanelItem(dev.patrickgold.florisboard.dictate.MaReEngine.label(e), sub, dev.patrickgold.florisboard.dictate.MaReEngine.engine() == e) {
-                                    dev.patrickgold.florisboard.dictate.MaReEngine.setEngine(e)
+                                MaPanelItem(dev.patrickgold.florisboard.dictate.MaReEngine.label(e), sub, dev.patrickgold.florisboard.dictate.MaReEngine.engine(reLang) == e) {
+                                    dev.patrickgold.florisboard.dictate.MaReEngine.setEngine(context, e, reLang)
                                 }
                             }.toTypedArray(),
                             // Claude Code sessions on the Mac (MaClaudeLink, 13.11.2026): the same chat, one thread per session.
@@ -2637,14 +2640,16 @@ private fun MaEngineMenu(lang: String, anchor: androidx.compose.ui.geometry.Rect
             // STYLING (Marko, 28.11.2026: "for styling must be simple way to switch between API from Anthropic or API from
             // Groq"): one row of chips; the lit one is what the next dictation gets. Since 13.12.2026 the chips are OFF and the
             // engines ticked in Settings (the badge's steps); the row scrolls sideways when all four are ticked.
-            val stylePv = dev.patrickgold.florisboard.dictate.MaStyleBox.shownProvider(context)
+            // TTL1 (Marko, 25.12.2026): the row is the setting of THIS key's language only: opened from H it shows and changes
+            // Croatian, from E English; the other language is not touched. The label says which.
+            val stylePv = dev.patrickgold.florisboard.dictate.MaStyleBox.shownProvider(context, lang)
             Row(modifier = Modifier.fillMaxWidth().height(rowDp)
                     .horizontalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 10.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Text(text = "STYLE", color = MaPanelSub, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                Text(text = "STYLE " + dev.patrickgold.florisboard.dictate.MaStyleLang.badge(lang), color = MaPanelSub, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                 // The same steps as the badge (13.12.2026): OFF and every engine ticked in Settings, nothing else.
                 @Suppress("UNUSED_VARIABLE") val stepsSeen = dev.patrickgold.florisboard.dictate.MaStyleBox.stepsVersion
-                for (pv in dev.patrickgold.florisboard.dictate.MaStyleBox.steps(context)) {
+                for (pv in dev.patrickgold.florisboard.dictate.MaStyleBox.steps(context, lang)) {
                     val name = if (pv == dev.patrickgold.florisboard.dictate.MaStyleBox.OFF) "OFF"
                         else dev.patrickgold.florisboard.dictate.MaReEngine.label(pv).uppercase()
                     val lit = pv == stylePv
@@ -2654,7 +2659,7 @@ private fun MaEngineMenu(lang: String, anchor: androidx.compose.ui.geometry.Rect
                             .clip(RoundedCornerShape(8.dp))
                             .border(1.dp, if (lit) red else MaPanelEdge, RoundedCornerShape(8.dp))
                             .background(if (lit) red.copy(alpha = 0.22f) else Color.Transparent)
-                            .clickable { dev.patrickgold.florisboard.dictate.MaStyleBox.setProvider(context, pv) }
+                            .clickable { dev.patrickgold.florisboard.dictate.MaStyleBox.setProvider(context, pv, lang) }
                             .padding(horizontal = 7.dp, vertical = 1.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {

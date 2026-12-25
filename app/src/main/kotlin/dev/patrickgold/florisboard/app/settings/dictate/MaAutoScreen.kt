@@ -45,55 +45,64 @@ fun MaAutoScreen() = FlorisScreen {
         // AI: THE TWO OPTIONS (Marko, 23.11.2026: "there is only two options we need to have ... auto correction and AI ... I can
         // choose which engine I'm using"). The Style badge and the engine; the same two are on the recorder and in the box.
         val ctx = androidx.compose.ui.platform.LocalContext.current
-        var styleOn by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(dev.patrickgold.florisboard.dictate.MaStyleBox.on(ctx)) }
-        var engine by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(dev.patrickgold.florisboard.dictate.MaReEngine.engine()) }
-        PreferenceGroup(title = "AI") {
-            Preference(
-                title = (if (styleOn) "\u2713 " else "") + "Style box after dictation: " + (if (styleOn) "on" else "off"),
-                summary = "On: a dictation opens a box with Original and Style (your writing style); Type puts the one you choose into the app. " +
-                    "Reprompt and New message are in the same box (the RE key opens it). Off: dictation is typed at once. " +
-                    "The STYLE badge on the recorder is this same switch.",
-                onClick = { styleOn = !styleOn; dev.patrickgold.florisboard.dictate.MaStyleBox.setOn(ctx, styleOn) },
-            )
-            for (e in listOf("sonnet", "opus", "haiku", "qwen")) {
+        // TTL1 (Marko, 25.12.2026): "TTT must have settings for Opus correction, or any other model that corrects the text
+        // automatically, styling and grammar, separately for Croatian and English." Everything the one setting had is here
+        // twice, Croatian first: the switch, the engine and the badge's steps. One block of code, drawn once per language.
+        val nav = dev.patrickgold.florisboard.app.LocalNavController.current
+        for (lang in dev.patrickgold.florisboard.dictate.MaStyleLang.LANGS) {
+            val langName = dev.patrickgold.florisboard.dictate.MaStyleLang.name(lang)
+            val key = if (lang == dev.patrickgold.florisboard.dictate.MaStyleLang.EN) "E" else "H"
+            var styleOn by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(dev.patrickgold.florisboard.dictate.MaStyleBox.on(ctx, lang)) }
+            var engine by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(dev.patrickgold.florisboard.dictate.MaReEngine.engine(lang)) }
+            PreferenceGroup(title = "AI: $langName (the $key key)") {
                 Preference(
-                    title = (if (engine == e) "\u25cf " else "\u25cb ") + dev.patrickgold.florisboard.dictate.MaReEngine.label(e) +
-                        (if (e == "sonnet") " (default)" else ""),
-                    summary = when (e) {
-                        "qwen" -> "Groq. Also the backup: it answers whenever the Anthropic model does not."
-                        "opus" -> "Anthropic, the strongest, slower and dearer."
-                        "haiku" -> "Anthropic, the fastest and cheapest."
-                        else -> "Anthropic. The engine for style, reprompt and what the keyboard learns."
-                    },
-                    onClick = { engine = e; dev.patrickgold.florisboard.dictate.MaReEngine.setEngine(e); dev.patrickgold.florisboard.dictate.MaStyleBox.engineChanged(e) },
+                    title = (if (styleOn) "\u2713 " else "") + "$langName: style box after dictation: " + (if (styleOn) "on" else "off"),
+                    summary = "On: a $langName dictation opens a box with Original and Style (your writing style); Type puts the one you choose into the app. " +
+                        "Reprompt and New message are in the same box (the RE key opens it). Off: $langName dictation is typed at once. " +
+                        "The STYLE badge on the recorder is this same switch while you dictate $langName.",
+                    onClick = { styleOn = !styleOn; dev.patrickgold.florisboard.dictate.MaStyleBox.setOn(ctx, styleOn, lang) },
                 )
+                for (e in listOf("sonnet", "opus", "haiku", "qwen")) {
+                    Preference(
+                        title = (if (engine == e) "\u25cf " else "\u25cb ") + "$langName: " + dev.patrickgold.florisboard.dictate.MaReEngine.label(e) +
+                            (if (e == "sonnet") " (default)" else ""),
+                        summary = when (e) {
+                            "qwen" -> "Groq. Also the backup: it answers whenever the Anthropic model does not."
+                            "opus" -> "Anthropic, the strongest, slower and dearer."
+                            "haiku" -> "Anthropic, the fastest and cheapest."
+                            else -> "Anthropic. The engine for style, reprompt and what the keyboard learns."
+                        },
+                        onClick = { engine = e; dev.patrickgold.florisboard.dictate.MaReEngine.setEngine(ctx, e, lang) },
+                    )
+                }
             }
-            val nav = dev.patrickgold.florisboard.app.LocalNavController.current
+            // THE BADGE'S STEPS (Marko, 13.12.2026): "in settings, I can select multiple options and then I circle through
+            // options". Every ticked engine is one step of the STYLE badge after OFF; Opus is ticked by default.
+            var ticked by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(dev.patrickgold.florisboard.dictate.MaStyleBox.ticked(ctx, lang)) }
+            PreferenceGroup(title = "Style badge steps: $langName") {
+                for (e in dev.patrickgold.florisboard.dictate.MaStyleBox.ENGINES) {
+                    val isOn = e in ticked
+                    Preference(
+                        title = (if (isOn) "\u2611 " else "\u2610 ") + "$langName: " + dev.patrickgold.florisboard.dictate.MaReEngine.label(e),
+                        summary = if (isOn) "A tap on the STYLE badge while you dictate $langName goes through it: OFF, then " +
+                            ticked.joinToString(", ") { dev.patrickgold.florisboard.dictate.MaReEngine.label(it) } + ", then OFF again."
+                            else "Not a step of the STYLE badge in $langName. Tick it to add it.",
+                        onClick = {
+                            if (!dev.patrickgold.florisboard.dictate.MaStyleBox.setTicked(ctx, e, !isOn, lang)) {
+                                android.widget.Toast.makeText(ctx, "At least one engine stays ticked.", android.widget.Toast.LENGTH_SHORT).show()
+                            }
+                            ticked = dev.patrickgold.florisboard.dictate.MaStyleBox.ticked(ctx, lang)
+                        },
+                    )
+                }
+            }
+        }
+        PreferenceGroup(title = "AI memory") {
             Preference(
                 title = "Memory, skill and screen reading",
                 summary = "What the AI learned about your writing, the Groq key for it, and the Read screen switches (the former RE Magic page).",
                 onClick = { nav.navigate(dev.patrickgold.florisboard.app.Routes.Settings.MaRe) },
             )
-        }
-        // THE BADGE'S STEPS (Marko, 13.12.2026): "in settings, I can select multiple options and then I circle through
-        // options". Every ticked engine is one step of the STYLE badge after OFF; Opus is ticked by default.
-        var ticked by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(dev.patrickgold.florisboard.dictate.MaStyleBox.ticked(ctx)) }
-        PreferenceGroup(title = "Style badge steps") {
-            for (e in dev.patrickgold.florisboard.dictate.MaStyleBox.ENGINES) {
-                val isOn = e in ticked
-                Preference(
-                    title = (if (isOn) "\u2611 " else "\u2610 ") + dev.patrickgold.florisboard.dictate.MaReEngine.label(e),
-                    summary = if (isOn) "A tap on the STYLE badge goes through it: OFF, then " +
-                        ticked.joinToString(", ") { dev.patrickgold.florisboard.dictate.MaReEngine.label(it) } + ", then OFF again."
-                        else "Not a step of the STYLE badge. Tick it to add it.",
-                    onClick = {
-                        if (!dev.patrickgold.florisboard.dictate.MaStyleBox.setTicked(ctx, e, !isOn)) {
-                            android.widget.Toast.makeText(ctx, "At least one engine stays ticked.", android.widget.Toast.LENGTH_SHORT).show()
-                        }
-                        ticked = dev.patrickgold.florisboard.dictate.MaStyleBox.ticked(ctx)
-                    },
-                )
-            }
         }
 
         Preference(

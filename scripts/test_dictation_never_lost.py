@@ -85,20 +85,25 @@ check("a box that never opened types the words", "MaStyleBox.openedAt < askedAt"
 # by default, there is opus selected and no styling." Was OFF / ANTHROPIC / GROQ (28.11.2026); replaced at his request.
 for v in ('const val OFF = "off"', 'const val ANTHROPIC = "anthropic"', 'const val GROQ = "groq"'):
     check("old provider name still read " + v, v in box, "missing")
-check("the steps are OFF then every ticked engine", "fun steps(c: Context): List<String> = listOf(OFF) + ticked(c)" in box, "fixed steps")
-check("Opus is the default tick and styling starts off", 'getString("steps", MaReEngine.OPUS)' in box
-      and 'linkedSetOf(MaReEngine.OPUS)' in box and 'p(c).getBoolean("on", false)' in box, "wrong default")
+# TTL1 (25.12.2026): the steps, the default and the last-tick rule live in MaStyleLang, once for both languages (the rule
+# itself is proven by MaStyleLangTest); the box, the badge and the panel pass the language.
+lng = code("dictate/MaStyleLang.kt")
+check("the steps are OFF then every ticked engine", "fun steps(s: Store, lang: String): List<String> = listOf(OFF) + ticked(s, lang)" in lng
+      and "fun steps(c: Context, lang: String = lang()): List<String> = MaStyleLang.steps(store(c), lang)" in box, "fixed steps")
+check("Opus is the default tick and styling starts off", ".ifEmpty { listOf(OPUS) }" in lng and 'fun on(s: Store, lang: String): Boolean = s.get(kOn(lang)) == "1"' in lng
+      and 'linkedSetOf(MaReEngine.OPUS)' in box and 'val oldOn = sp.getBoolean("on", false)' in box, "wrong default")
 check("an install from before keeps its badge on and its engine among the steps",
-      'val wasOn = !fresh && sp.getBoolean("on", true)' in box and "if (wasOn) add(MaReEngine.engine())" in box, "the update switched him")
-check("the last engine cannot be unticked", "else if (now.size > 1) now.remove(e) else return false" in box, "OFF alone is no switch")
-check("the badge cycles the steps", "MaStyleBox.setProvider(context, MaStyleBox.nextProvider(context, pv))" in box, "a tap does not switch")
+      'val wasOn = !fresh && sp.getBoolean("on", true)' in box and "if (wasOn) add(MaReEngine.oldEngine())" in box, "the update switched him")
+check("the last engine cannot be unticked", "else if (now.size > 1) now.remove(e) else return false" in lng, "OFF alone is no switch")
+check("the badge cycles the steps of the language being dictated",
+      "MaStyleBox.setProvider(context, MaStyleBox.nextProvider(context, pv, lang), lang)" in box, "a tap does not switch")
 check("the badge names the engine in force, short enough not to be cut", "else -> MaReEngine.label(pv)" in box and "fontSize = 10.sp" in box,
       "the status line does not say which styling is on")
-check("the H/E panel has the STYLE row with the same steps", '"STYLE"' in panel and "MaStyleBox.setProvider(context, pv)" in panel
-      and "MaStyleBox.steps(context)" in panel, "no switch where he chooses engines")
-check("Settings ticks the steps", "MaStyleBox.setTicked(ctx, e, !isOn)" in auto and '"Style badge steps"' in auto, "no place to choose the steps")
+check("the H/E panel has the STYLE row with the steps of the key's own language", '"STYLE "' in panel and "MaStyleBox.setProvider(context, pv, lang)" in panel
+      and "MaStyleBox.steps(context, lang)" in panel, "no switch where he chooses engines")
+check("Settings ticks the steps of each language", "MaStyleBox.setTicked(ctx, e, !isOn, lang)" in auto and '"Style badge steps: $langName"' in auto, "no place to choose the steps")
 check("the panel counts the STYLE row", "val rows = ids.size + 2 + mics.size" in panel, "rows overflow the panel")
-check("Groq chosen never answers with Sonnet", re.search(r"if \(MaReEngine\.isQwen\(\)\) \{\s*return MaReEngine\.groqAsk", dc) is not None,
+check("Groq chosen never answers with Sonnet", re.search(r"if \(MaReEngine\.here\(\) == MaReEngine\.QWEN\) \{\s*return MaReEngine\.groqAsk", dc) is not None,
       "Groq without an RE key fell through to Anthropic")
 check("Groq uses RE's ring or TTT's Groq keys", 'fun qwenRing(c: Context): String = if (EngineKeys.ownLines(c, RING).isNotEmpty()) RING else "groq"' in eng,
       "GROQ cannot work on a phone without a separate RE key")
