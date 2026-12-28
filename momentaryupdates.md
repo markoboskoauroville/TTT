@@ -892,3 +892,9 @@ voices. Stopped here: a further build plus a full suite (~1 h) would not finish 
 **Status (25.12.2026):** saved first (cloud session, order CLOUD_TASK.md).
 
 **Status (25.12.2026, later):** built in the cloud session: one style setting per language (see the top of TAKEOVER.md and CLOUD_REPORT.md). Unit tests and compile green there; NOT tested on a phone or the emulator yet.
+
+## 28.12.2026, Marko: only Groq and AssemblyAI for transcription; no Chirp; the other models out of the code
+
+> "Please update my TTT. I don't want Chirp.Zbog svih modela želim imati samo Groq modele i AssemblyAI. Ostali modeli trebaju biti odvojeni od koda." (Marko, 28.12.2026; Croatian part: "Of all the models I want to have only the Groq models and AssemblyAI. The other models should be separated from the code.")
+
+**Status:** saved first.
