@@ -127,9 +127,10 @@ class EngineLogicTest {
         val u = Quota.add(groq, Quota.Usage(), 28_795.0, day1 + 10)
         assertEquals(false, Quota.canAfford(groq, u, 10.0, day1 + 20, true))
         assertEquals(true, Quota.canAfford(groq, u, 4.0, day1 + 20, true))
-        val soniox = EngineCatalog.byId("soniox")!!
-        assertEquals(false, Quota.canAfford(soniox, Quota.Usage(), 5.0, day1, false))
-        assertEquals(true, Quota.canAfford(soniox, Quota.Usage(), 5.0, day1, true))
+        // A paid engine with no free quota (Soniox left the app on 28.12.2026; the rule stays, on a spec made here).
+        val paid = EngineSpec("paid_test", "Paid test", EngineKind.CLOUD, 0, QuotaReset.NONE, 0.10, true, "", "")
+        assertEquals(false, Quota.canAfford(paid, Quota.Usage(), 5.0, day1, false))
+        assertEquals(true, Quota.canAfford(paid, Quota.Usage(), 5.0, day1, true))
     }
 
     @Test
@@ -142,8 +143,9 @@ class EngineLogicTest {
 
     @Test
     fun `stored order is made whole`() {
-        val o = EngineCatalog.complete(listOf("deepgram", "nonsense", "deepgram", "groq_v3"), "hr")
-        assertEquals(listOf("deepgram", "groq_v3"), o.take(2))
+        // "deepgram" left the app on 28.12.2026: a stored order still naming it drops it like any unknown id.
+        val o = EngineCatalog.complete(listOf("assemblyai", "deepgram", "nonsense", "assemblyai", "groq_v3"), "hr")
+        assertEquals(listOf("assemblyai", "groq_v3"), o.take(2))
         assertEquals(EngineCatalog.ALL.map { it.id }.toSet(), o.toSet())
     }
 

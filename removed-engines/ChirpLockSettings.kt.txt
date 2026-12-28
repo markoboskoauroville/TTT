@@ -1,0 +1,44 @@
+// Cut out of app/settings/dictate/MaVoiceButtonsScreen.kt on 28.12.2026. Not compiled.
+// Chirp 3 on one Google account (Marko, 23.12.2026), the same words as Vox v104. [tick] changes when keys were imported.
+@Composable
+private fun ChirpLock(tick: Int) {
+    val c = LocalContext.current
+    var locked by remember { mutableStateOf(ChirpAccounts.locked(c)) }
+    var picked by remember { mutableStateOf(ChirpAccounts.picked(c)) }
+    val options = remember(tick) { ChirpAccounts.options(c) }
+    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                Text("Chirp 3", style = MaterialTheme.typography.labelMedium, color = dev.patrickgold.florisboard.dictate.ui.MaDefaultEngineOrange)
+                Text("Lock to one account", style = MaterialTheme.typography.bodyLarge)
+                Text(
+                    "On: Chirp 3 uses only the account below. Off: it goes on to the next account when one is used up.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(
+                checked = locked, onCheckedChange = { ChirpAccounts.setLocked(c, it); locked = ChirpAccounts.locked(c) },
+                colors = SwitchDefaults.colors(
+                    checkedTrackColor = MaHost.SwitchOn, checkedThumbColor = Color.White,
+                    uncheckedTrackColor = Color.White, uncheckedThumbColor = MaHost.Muted, uncheckedBorderColor = MaHost.Muted,
+                ),
+            )
+        }
+        for (o in options) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth().clickable(enabled = o.usable) { ChirpAccounts.setPicked(c, o.project); picked = ChirpAccounts.picked(c) },
+            ) {
+                RadioButton(selected = o.project == picked, onClick = null, enabled = o.usable, modifier = Modifier.size(36.dp))
+                Text(
+                    o.text, style = MaterialTheme.typography.bodyMedium,
+                    color = if (o.usable) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        Text(
+            remember(tick, locked, picked) { ChirpAccounts.line(c) },
+            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}

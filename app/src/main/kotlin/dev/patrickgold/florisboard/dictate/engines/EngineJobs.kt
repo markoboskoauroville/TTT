@@ -148,21 +148,6 @@ class EngineDebugReceiver : BroadcastReceiver() {
                         remoteOut(app, i, JSONObject().put("ok", true).put("new", n).put("status", TakeSender.report(app)))
                     }
                     "dev.ttt.engines.TAKES_STATUS" -> remoteOut(app, i, JSONObject().put("ok", true).put("status", TakeSender.report(app)))
-                    "dev.ttt.engines.CHIRP_LOCK" -> {
-                        // TT3: v=on|off, account=<project>, accounts=<project,project> (the ones Chirp may use); without extras it only reads.
-                        i.getStringExtra("accounts")?.let { a -> ChirpAccounts.setAllowed(app, a.split(',').map { it.trim() }.filter { it.isNotEmpty() }) }
-                        val ok = i.getStringExtra("account")?.let { ChirpAccounts.setPicked(app, it) } ?: true
-                        i.getStringExtra("v")?.let { ChirpAccounts.setLocked(app, it != "off") }
-                        remoteOut(app, i, ChirpAccounts.state(app).put("ok", ok))
-                    }
-                    "dev.ttt.engines.GEMINI_FREE" -> {
-                        // TTG1: keys=<fingerprint,fingerprint> names the Gemini keys proven free tier and takes the engine over from
-                        // Chirp 3; without it the command only reads. Counts only in the answer.
-                        i.getStringExtra("keys")?.let { k -> GeminiFree.setProven(app, k.split(',').map { it.trim() }); EngineStore.adoptTranscribeDefault(app) }
-                        remoteOut(app, i, JSONObject().put("ok", true).put("proven", GeminiFree.proven(app).size)
-                            .put("onThisPhone", GeminiFree.lines(app).size).put("geminiKeys", EngineKeys.ownLines(app, "gemini").size)
-                            .put("hH", EngineStore.selected(app, "hr")).put("hE", EngineStore.selected(app, "en")))
-                    }
                     "dev.ttt.engines.SIMNET" -> {
                         KeyRing.simulateNetFailures = i.getIntExtra("n", 3)
                         out("simulating " + KeyRing.simulateNetFailures + " network failures")

@@ -74,10 +74,6 @@ object EngineKeys {
 
     /** The ring: every stored key, one per line (Cloudflare holds account id then token; a service account is one JSON line). */
     fun lines(c: Context, engineId: String): List<String> {
-        // Chirp 3 (22.12.2026): the service account files in Download/API, read live, then what the picker stored.
-        if (engineId == "google_chirp") return ChirpKeys.lines(c)
-        // Gemini Transcribe 1 (24.12.2026): the Gemini keys, but only the ones proven free tier.
-        if (engineId == "google_transcribe") return GeminiFree.lines(c)
         val own = ownLines(c, engineId)
         if (own.isNotEmpty()) return own
         // The existing key ring (AssemblyAI is already set up in the keyboard).
@@ -206,38 +202,24 @@ object EngineStore {
     fun setSelected(c: Context, lang: String, id: String) = p(c).edit().putString(slotKey(lang), id).apply()
 
     /**
-     * Chirp 3 becomes the engine of H and E once, on the first start that finds a Google key (Marko, 22.12.2026: "use chirp
-     * as default for both languages"). After that, or once he picks an engine himself, his choice stands.
+     * An engine that left the app (28.12.2026: only Groq and AssemblyAI) may still be stored for H or E. Once, at start, such
+     * a key gets Groq Whisper large-v3 when the phone has a Groq key, else AssemblyAI; an engine still in the app stays.
      */
-    fun adoptChirpDefault(c: Context) {
-        if (p(c).getBoolean("chirp_default_v1", false) || !EngineKeys.has(c, "google_chirp")) return
-        p(c).edit().putString(slotKey("hr"), "google_chirp").putString(slotKey("en"), "google_chirp")
-            .putBoolean("en_google_chirp", true).putBoolean("chirp_default_v1", true).apply()
-        EngineLive.load(c)
-        android.util.Log.i("TTT-KEY", "Chirp 3 is now the engine of H and E")
+    fun adoptGroqDefault(c: Context) {
+        val e = p(c).edit()
+        var changed = false
+        for (l in listOf("hr", "en")) {
+            val cur = p(c).getString(slotKey(l), null)
+            if (cur != null && EngineCatalog.byId(cur) == null) {
+                e.putString(slotKey(l), if (EngineKeys.has(c, "groq_v3")) EngineCatalog.DEFAULT else "assemblyai"); changed = true
+            }
+        }
+        if (changed) { e.apply(); EngineLive.load(c); android.util.Log.i("TTT-KEY", "engine removed from the app: H ${selected(c, "hr")}, E ${selected(c, "en")}") }
     }
 
-    /**
-     * Gemini Transcribe 1 takes the place of Chirp 3 once, on the first start that finds a key proven free tier (Marko,
-     * 24.12.2026): the key that has Chirp 3, or nothing chosen yet, gets it; another engine he chose stays. No proven key =
-     * nothing changes, so an updated phone goes on with Chirp 3.
-     */
-    fun adoptTranscribeDefault(c: Context) {
-        val id = EngineCatalog.DEFAULT
-        if (p(c).getBoolean("transcribe_default_v1", false) || !EngineKeys.has(c, id)) return
-        val e = p(c).edit().putBoolean("en_$id", true).putBoolean("transcribe_default_v1", true).putBoolean("chirp_default_v1", true)
-        for (l in listOf("hr", "en")) if (p(c).getString(slotKey(l), null).let { it == null || it == "google_chirp" }) e.putString(slotKey(l), id)
-        e.apply()
-        EngineLive.load(c)
-        android.util.Log.i("TTT-KEY", "Gemini Transcribe 1: H ${selected(c, "hr")}, E ${selected(c, "en")}")
-    }
-
-    /** He picked an engine himself: no adoption undoes it (the new one still comes once when its key was not there yet). */
-    fun keepChoice(c: Context) {
-        val e = p(c).edit().putBoolean("chirp_default_v1", true)
-        if (EngineKeys.has(c, EngineCatalog.DEFAULT)) e.putBoolean("transcribe_default_v1", true)
-        e.apply()
-    }
+    /** He picked an engine himself (kept for callers; nothing adopts over a choice any more). */
+    @Suppress("UNUSED_PARAMETER")
+    fun keepChoice(c: Context) {}
 
     /** The one preference slot of a language's chosen engine: H and E read and write through this and nothing else. */
     fun slotKey(lang: String): String = "sel_" + (if (lang == "en") "en" else "hr")

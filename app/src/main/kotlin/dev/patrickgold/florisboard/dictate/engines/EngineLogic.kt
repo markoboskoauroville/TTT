@@ -51,29 +51,25 @@ object EngineCatalog {
     const val FAKE = "fake429"
 
     /**
-     * THE default engine for H and E: orange, a little bigger and marked "default" in every engine list. Chirp 3 from 22.12.2026;
-     * since 24.12.2026 Google's newest transcription model (Marko: "Don't use chirp. Use the most more advanced model now").
+     * THE default engine for H and E: marked "default" in every engine list. Groq Whisper large-v3 since 28.12.2026 (Marko:
+     * "I don't want Chirp ... samo Groq modele i AssemblyAI"); before that Chirp 3 and Gemini Transcribe 1, both removed.
      */
-    const val DEFAULT = "google_transcribe"
+    const val DEFAULT = "groq_v3"
 
     /** These always run through the engine chain, also with the chain switched off: never the old AssemblyAI path. */
-    val OWN_PATH = setOf(DEFAULT, "google_chirp")
+    val OWN_PATH = setOf("groq_v3", "groq_turbo")
 
+    /**
+     * ONLY GROQ AND ASSEMBLYAI in the cloud (Marko, 28.12.2026), and the two engines that run on the phone itself. The
+     * other providers (Chirp 3, Gemini Transcribe 1, Gemini, Deepgram, Speechmatics, Google Speech v1, Cloudflare, Soniox,
+     * ElevenLabs) are out of the app: their code is in removed-engines/, not compiled.
+     */
     val ALL: List<EngineSpec> = listOf(
         EngineSpec("parakeet", "Parakeet (on the phone)", EngineKind.LOCAL, Long.MAX_VALUE, QuotaReset.NONE, 0.0, false, "", "free, offline"),
         EngineSpec("android", "Android on-device", EngineKind.LOCAL, Long.MAX_VALUE, QuotaReset.NONE, 0.0, false, "", "free, offline, needs the language pack"),
         EngineSpec("groq_turbo", "Groq Whisper turbo", EngineKind.CLOUD, 28_800, QuotaReset.DAILY, 0.04, false, "Groq key (gsk_...)", "free 28,800 audio s/day"),
         EngineSpec("groq_v3", "Groq Whisper large-v3", EngineKind.CLOUD, 28_800, QuotaReset.DAILY, 0.111, false, "Groq key (gsk_...)", "free 28,800 audio s/day"),
-        EngineSpec("cloudflare", "Cloudflare Workers AI Whisper", EngineKind.CLOUD, 12_840, QuotaReset.DAILY, 0.03, false, "account id and token, one per line", "free 10,000 neurons/day, about 214 min"),
-        EngineSpec("gemini", "Gemini Flash-Lite audio", EngineKind.CLOUD, 3_600, QuotaReset.DAILY, 0.04, false, "Gemini API key (AIza...)", "free tier, rate limited (about 1 h/day assumed)"),
-        EngineSpec("deepgram", "Deepgram Nova-3", EngineKind.CLOUD, 2_300_000, QuotaReset.ONE_OFF, 0.31, false, "Deepgram key", "USD 200 credit"),
         EngineSpec("assemblyai", "AssemblyAI", EngineKind.CLOUD, 1_200_000, QuotaReset.ONE_OFF, 0.15, false, "AssemblyAI key", "USD 50 credit"),
-        EngineSpec("speechmatics", "Speechmatics", EngineKind.CLOUD, 1_500_000, QuotaReset.ONE_OFF, 0.24, false, "Speechmatics key", "USD 100 credit"),
-        EngineSpec("google_v1", "Google Speech v1", EngineKind.CLOUD, 3_600, QuotaReset.MONTHLY, 1.44, false, "Google Cloud Speech API key (AIza...)", "free 60 min/month, then USD 0.024/min; clips up to 1 min"),
-        EngineSpec("google_transcribe", "Gemini Transcribe 1 (free tier)", EngineKind.CLOUD, Long.MAX_VALUE, QuotaReset.NONE, 0.0, false, "Gemini API key of a free tier project", "free tier, 300 requests a day per project; Google may use the audio"),
-        EngineSpec("google_chirp", "Google Chirp 3 (v2)", EngineKind.CLOUD, 3_600, QuotaReset.MONTHLY, 0.96, false, "service account JSON (OAuth)", "assumed 60 min/month free (unverified), then USD 0.016/min"),
-        EngineSpec("soniox", "Soniox", EngineKind.CLOUD, 0, QuotaReset.NONE, 0.10, true, "Soniox key", "no free quota shown: only when enabled, USD 0.10/h"),
-        EngineSpec("elevenlabs", "ElevenLabs Scribe", EngineKind.CLOUD, 0, QuotaReset.NONE, 0.22, true, "ElevenLabs key", "no free quota shown: only when enabled, USD 0.22/h"),
     )
 
     /** The debug-only provider that always answers 429, to show the switch. */
@@ -85,16 +81,7 @@ object EngineCatalog {
         "android" -> "Android"
         "groq_turbo" -> "Groq turbo"
         "groq_v3" -> "Groq"
-        "cloudflare" -> "Cloudflare"
-        "gemini" -> "Gemini"
-        "deepgram" -> "Deepgram"
         "assemblyai" -> "AssemblyAI"
-        "speechmatics" -> "Speechmatics"
-        "google_v1" -> "Google"
-        "google_transcribe" -> "Transcribe 1"
-        "google_chirp" -> "Chirp 3"
-        "soniox" -> "Soniox"
-        "elevenlabs" -> "ElevenLabs"
         FAKE -> "Test 429"
         else -> id
     }
@@ -102,8 +89,8 @@ object EngineCatalog {
     fun byId(id: String): EngineSpec? = if (id == FAKE) FAKE_SPEC else ALL.firstOrNull { it.id == id }
 
     /** Recommended chains from docs/stt-providers.md, the rest appended so every engine has a place. */
-    val DEFAULT_EN = listOf("google_transcribe", "google_chirp", "parakeet", "groq_turbo", "cloudflare", "deepgram", "assemblyai", "gemini", "speechmatics", "groq_v3", "android", "google_v1", "soniox", "elevenlabs")
-    val DEFAULT_HR = listOf("google_transcribe", "google_chirp", "groq_v3", "elevenlabs", "deepgram", "parakeet", "cloudflare", "gemini", "assemblyai", "speechmatics", "groq_turbo", "android", "google_v1", "soniox")
+    val DEFAULT_EN = listOf("groq_v3", "groq_turbo", "assemblyai", "parakeet", "android")
+    val DEFAULT_HR = listOf("groq_v3", "assemblyai", "groq_turbo", "parakeet", "android")
 
     fun defaultOrder(lang: String): List<String> = if (lang == "en") DEFAULT_EN else DEFAULT_HR
 

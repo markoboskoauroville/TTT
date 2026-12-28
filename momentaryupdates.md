@@ -898,3 +898,6 @@ voices. Stopped here: a further build plus a full suite (~1 h) would not finish 
 > "Please update my TTT. I don't want Chirp.Zbog svih modela želim imati samo Groq modele i AssemblyAI. Ostali modeli trebaju biti odvojeni od koda." (Marko, 28.12.2026; Croatian part: "Of all the models I want to have only the Groq models and AssemblyAI. The other models should be separated from the code.")
 
 **Status:** saved first.
+
+**Status (28.12.2026):** built: the app's transcription engines are Groq turbo, Groq large-v3 (default), AssemblyAI, plus Parakeet and Android on the phone; all other providers' code moved to removed-engines/ (not compiled). Relay the same (vm-chromium, not installed yet). Not yet compiled or on a phone.
+
