@@ -112,22 +112,30 @@ object MaResample {
         // Only band-limit when going down. Upsampling cannot alias, and filtering it would only
         // remove detail that is genuinely there.
         val cutoff = if (ratio < 1.0) 0.5 * ratio else 0.5
+        // An output sample lies between two input samples in only a few ways (48000 to 16000: one,
+        // 44100: 160), so the taps of each are worked out once and not again for every sample.
+        var a = from
+        var b = to
+        while (b != 0) { val rest = a % b; a = b; b = rest }
+        val step = from / a
+        val phases = to / a
+        val taps = Array(phases) { p ->
+            DoubleArray(2 * HALF_TAPS + 1) { k ->
+                val t = p.toDouble() / phases + HALF_TAPS - k
+                sinc(2.0 * cutoff * t) * 2.0 * cutoff * hann(t)
+            }
+        }
         val outLen = (input.size * ratio).toInt()
         val out = ShortArray(outLen)
         for (i in 0 until outLen) {
-            val center = i / ratio
-            val nearest = center.toInt()
+            val at = i.toLong() * step
+            val h = taps[(at % phases).toInt()]
+            val start = (at / phases).toInt() - HALF_TAPS
             var acc = 0.0
             var norm = 0.0
-            val first = maxOf(0, nearest - HALF_TAPS)
-            val last = min(input.size - 1, nearest + HALF_TAPS)
-            for (j in first..last) {
-                val t = center - j
-                val w = hann(t)
-                if (w == 0.0) continue
-                val h = sinc(2.0 * cutoff * t) * 2.0 * cutoff * w
-                acc += input[j] * h
-                norm += h
+            for (k in maxOf(0, -start)..min(2 * HALF_TAPS, input.size - 1 - start)) {
+                acc += input[start + k] * h[k]
+                norm += h[k]
             }
             // Normalising by the actual tap sum keeps the level right at the edges, where the window
             // is truncated and the taps no longer sum to one.
